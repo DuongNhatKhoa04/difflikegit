@@ -351,3 +351,56 @@ func TestTableWithoutKeyUsesRowid(t *testing.T) {
 		t.Fatalf("Service sau merge: %d dòng, %s", n, desc)
 	}
 }
+
+// Chọn lấy một phần thay đổi từ B áp vào A (không cần repo).
+func TestPickFromOtherFile(t *testing.T) {
+	a := newPOS(t)
+	b := filepath.Join(t.TempDir(), "b.db")
+	data, err := os.ReadFile(a)
+	ok(t, err)
+	ok(t, os.WriteFile(b, data, 0o644))
+	edit(t, b,
+		`INSERT INTO Account VALUES (7,'Mới 1'),(8,'Mới 2')`,
+		`UPDATE Bill SET Service=999, Note='{"note":"B","tax":9.9,"card":{"1":"1.00"}}' WHERE table_id=1`,
+		`DELETE FROM Info`)
+	app := newApp()
+	svc := app.Compare()
+	page, err := svc.Rows(a, b, usecase.RowQuery{Table: "Account"})
+	ok(t, err)
+	var id7 string
+	for _, r := range page.Rows {
+		if r.Key == "7" {
+			id7 = r.ID
+		}
+	}
+	bill, err := svc.Rows(a, b, usecase.RowQuery{Table: "Bill"})
+	ok(t, err)
+	items := []usecase.PickItem{
+		{Table: "Account", ID: id7}, // chỉ thêm Account 7
+		{Table: "Bill", ID: bill.Rows[0].ID, Col: "Note", Paths: []string{"tax"}}, // chỉ trường tax
+		{Table: "Info"}, // cả bảng
+	}
+	pv, err := svc.Preview(a, b, items)
+	ok(t, err)
+	if pv.Report.Added != 1 || pv.Report.Modified != 1 || pv.Report.Removed != 2 {
+		t.Fatalf("preview: %+v", pv.Report)
+	}
+	res, err := svc.Apply(a, b, items, "")
+	ok(t, err)
+	if res.Backup == "" {
+		t.Fatal("phải sao lưu A trước khi ghi")
+	}
+	db := openRW(t, a)
+	defer db.Close()
+	var n7, n8, nInfo int
+	var service float64
+	var note string
+	ok(t, db.QueryRow(`SELECT count(*) FROM Account WHERE Id=7`).Scan(&n7))
+	ok(t, db.QueryRow(`SELECT count(*) FROM Account WHERE Id=8`).Scan(&n8))
+	ok(t, db.QueryRow(`SELECT count(*) FROM Info`).Scan(&nInfo))
+	ok(t, db.QueryRow(`SELECT Service, Note FROM Bill WHERE table_id=1`).Scan(&service, &note))
+	if n7 != 1 || n8 != 0 || nInfo != 0 || service != 10 || note != `{"note":"","tax":9.9,"card":{"1":"1.00"}}` {
+		t.Fatalf("kết quả sai: n7=%d n8=%d info=%d service=%v note=%s", n7, n8, nInfo, service, note)
+	}
+	assertTrigger(t, a)
+}

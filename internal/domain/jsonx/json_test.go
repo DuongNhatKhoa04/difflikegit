@@ -136,3 +136,30 @@ func TestMergeArrayByIdentity(t *testing.T) {
 		t.Fatalf("conflict path: %v", conf)
 	}
 }
+
+func TestPick(t *testing.T) {
+	a := `{"x":1,"y":2,"list":[{"name":"A","p":1},{"name":"C","p":3}]}`
+	b := `{"x":9,"y":8,"z":7,"list":[{"name":"A","p":5},{"name":"B","p":2},{"name":"C","p":3}]}`
+	cases := []struct {
+		paths []string
+		want  string
+	}{
+		{nil, a},
+		{[]string{"x"}, `{"x":9,"y":2,"list":[{"name":"A","p":1},{"name":"C","p":3}]}`},
+		{[]string{"z"}, `{"x":1,"y":2,"list":[{"name":"A","p":1},{"name":"C","p":3}],"z":7}`},
+		{[]string{"list[name=B]"}, `{"x":1,"y":2,"list":[{"name":"A","p":1},{"name":"B","p":2},{"name":"C","p":3}]}`},
+		{[]string{"list[name=A].p"}, `{"x":1,"y":2,"list":[{"name":"A","p":5},{"name":"C","p":3}]}`},
+		{[]string{"$"}, b},
+	}
+	for _, c := range cases {
+		got, ok := Pick(a, b, c.paths)
+		if !ok || got != c.want {
+			t.Errorf("Pick(%v)\n got  %s\n want %s", c.paths, got, c.want)
+		}
+	}
+	// bỏ phần tử: a có, b không có
+	got, _ := Pick(`[{"name":"A"},{"name":"B"}]`, `[{"name":"A"}]`, []string{"[name=B]"})
+	if got != `[{"name":"A"}]` {
+		t.Errorf("xoá phần tử: %s", got)
+	}
+}

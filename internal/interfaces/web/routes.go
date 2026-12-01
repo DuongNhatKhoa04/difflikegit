@@ -63,6 +63,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/compare", s.api(s.compare))
 	m.HandleFunc("GET /api/compare/rows", s.api(s.compareRows))
 	m.HandleFunc("GET /api/compare/sql", s.download(s.compareSQL))
+	m.HandleFunc("POST /api/compare/preview", s.api(s.pickPreview))
+	m.HandleFunc("POST /api/compare/apply", s.api(s.pickApply))
 
 	// xuất
 	m.HandleFunc("GET /api/export/sql", s.download(s.exportSQL))
@@ -625,4 +627,28 @@ func (s *Server) resetRelation(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return nil, svc.RemoveRelationRule(q(r, "id"))
+}
+
+// ---------------- chọn thay đổi từ B áp vào A ----------------
+
+type pickReq struct {
+	A, B   string
+	Items  []usecase.PickItem
+	Output string
+}
+
+func (s *Server) pickPreview(r *http.Request) (any, error) {
+	var in pickReq
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	return s.app.Compare().Preview(in.A, in.B, in.Items)
+}
+
+func (s *Server) pickApply(r *http.Request) (any, error) {
+	var in pickReq
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	return s.app.Compare().Apply(in.A, in.B, in.Items, in.Output)
 }

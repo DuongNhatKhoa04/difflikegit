@@ -98,7 +98,7 @@ function jsonFieldTable(fields, two, id) {
     <div class="gridwrap" style="max-height:420px"><table class="g jft ${two && changed ? 'only' : ''}" id="${id}"><thead><tr><th></th><th>Trường trong JSON</th>${two ? '<th>Trước</th><th>Sau</th>' : '<th>Giá trị</th>'}</tr></thead><tbody>${rowsHTML}</tbody></table></div>`;
 }
 // Bảng tóm tắt: mỗi thay đổi một dòng; nhánh thêm/xoá nguyên khối ghi số trường con.
-function jsonSummary(changes, fields) {
+function jsonSummary(changes, fields, pickCol) {
   const count = (path) => fields.filter((f) => f.path === path || f.path.startsWith(path + '.') || f.path.startsWith(path + '[')).length;
   const val = (raw, op) => {
     if (raw === undefined) return '<span class="null">(không có)</span>';
@@ -109,11 +109,11 @@ function jsonSummary(changes, fields) {
     }
     return fmtLit(raw, 200);
   };
-  return `<div class="gridwrap" style="max-height:420px"><table class="g jft"><thead><tr><th></th><th>Trường trong JSON</th><th>Trước</th><th>Sau</th></tr></thead><tbody>` +
+  return `<div class="gridwrap" style="max-height:420px"><table class="g jft"><thead><tr>${pickCol ? '<th class="ck"></th>' : ''}<th></th><th>Trường trong JSON</th><th>Trước</th><th>Sau</th></tr></thead><tbody>` +
     changes.map((c) => {
       changes.path = c.path;
       const cls = { mod: 'chg', add: 'add', del: 'del' }[c.op];
-      return `<tr class="jf ${cls}"><td class="mk">${{ mod: '~', add: '+', del: '−' }[c.op]}</td><td class="jpath mono">${esc(c.path)}</td>
+      return `<tr class="jf ${cls}">${pickCol ? `<td class="ck"><input type="checkbox" data-pc="${esc(pickCol)}" data-ppath="${esc(c.path)}"></td>` : ''}<td class="mk">${{ mod: '~', add: '+', del: '−' }[c.op]}</td><td class="jpath mono">${esc(c.path)}</td>
         <td>${c.op === 'add' ? '<span class="null">(không có)</span>' : val(c.old, 'del')}</td><td>${c.op === 'del' ? '<span class="null">(không có)</span>' : val(c.new, 'add')}</td></tr>`;
     }).join('') + '</tbody></table></div>';
 }
@@ -142,7 +142,7 @@ function go(route, params = {}) {
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');
   const [route, qs] = h.split('?');
-  return { route: route || 'changes', params: Object.fromEntries(new URLSearchParams(qs || '')) };
+  return { route: route || 'compare', params: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
 
 const routes = {};
@@ -151,10 +151,10 @@ async function render() {
   state.route = route; state.params = params;
   closeDrawer();
   $$('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.route === route.split('/')[0]));
-  if (!state.repo) await refreshRepo();
   const needRepo = !['welcome', 'compare'].includes(route);
+  if (needRepo && !state.repo) await refreshRepo();
   if (needRepo && !state.repo.opened) { return routes.welcome(); }
-  const fn = routes[route.split('/')[0]] || routes.changes;
+  const fn = routes[route.split('/')[0]] || routes.compare;
   const view = $('#view');
   view.innerHTML = '<div class="loading"><span class="spin"></span> Đang tải…</div>';
   try { await fn(params, route); } catch (e) {
@@ -166,6 +166,7 @@ async function render() {
 async function refreshRepo() {
   state.repo = await api.get('/api/repo');
   const r = state.repo;
+  if (!$('#db-name')) return r; // giao diện rút gọn: không có thanh repo
   $('#db-name').textContent = r.opened ? r.db.split(/[\\/]/).pop() : 'Chưa mở repo';
   $('#db-dir').textContent = r.opened ? r.dir : '';
   $('#branch-name').textContent = r.branch || '—';
@@ -253,14 +254,15 @@ function gridHTML(page, opts = {}) {
   if (opts.onlyChanged && changed.size) cols = cols.filter((c) => changed.has(c) || keySet.has(c));
   cols = [...cols.filter((c) => keySet.has(c)), ...cols.filter((c) => !keySet.has(c))];
   const hasBlame = page.rows.some((r) => r.commit);
-  let h = '<div class="gridwrap"><table class="g"><thead><tr>' + (opts.mode === 'data' ? '' : '<th></th>') +
+  const pk = opts.pick;
+  let h = '<div class="gridwrap"><table class="g"><thead><tr>' + (pk ? '<th class="ck" title="Chọn / bỏ các dòng trong trang"><input type="checkbox" data-ckall></th>' : '') + (opts.mode === 'data' ? '' : '<th></th>') +
     cols.map((c) => `<th class="${changed.has(c) ? 'chgcol' : ''}">${keySet.has(c) ? '🔑 ' : ''}${esc(c)}</th>`).join('') +
     (hasBlame ? '<th>Sửa lần cuối</th>' : '') + '</tr></thead><tbody>';
   page.rows.forEach((r, i) => {
     const byCol = Object.fromEntries(r.cells.map((c) => [c.col, c]));
     const sign = { add: '+', del: '−', mod: '~' }[r.kind] || '';
     const cls = { add: 'add', del: 'del', mod: 'mod' }[r.kind] || '';
-    h += `<tr class="${cls}" data-i="${i}">` + (opts.mode === 'data' ? '' : `<td class="mk ${{ add: 'a', del: 'd', mod: 'm' }[r.kind] || ''}">${sign}${r.impact && r.impact.some((e) => e.severity === 'warn') ? '<span title="Có cảnh báo ảnh hưởng">⚠</span>' : ''}</td>`);
+    h += `<tr class="${cls}" data-i="${i}">` + (pk ? `<td class="ck"><input type="checkbox" data-ck="${esc(r.id)}" ${pk.enabled ? '' : 'disabled title="Bảng đổi cấu trúc / thêm / xoá: chỉ lấy được cả bảng"'}></td>` : '') + (opts.mode === 'data' ? '' : `<td class="mk ${{ add: 'a', del: 'd', mod: 'm' }[r.kind] || ''}">${sign}${r.impact && r.impact.some((e) => e.severity === 'warn') ? '<span title="Có cảnh báo ảnh hưởng">⚠</span>' : ''}</td>`);
     for (const col of cols) {
       const c = byCol[col] || {};
       const isKey = keySet.has(col);
@@ -286,13 +288,30 @@ function pagerHTML(page) {
     <button class="sm" data-pg="next" ${to >= page.total ? 'disabled' : ''}>Sau ›</button></div>`;
 }
 
-function bindGrid(container, page, onPage, fetchRow) {
-  $$('tr[data-i]', container).forEach((tr) => tr.onclick = () => showRow(page, page.rows[+tr.dataset.i], fetchRow));
+function bindGrid(container, page, onPage, fetchRow, pick) {
+  $$('tr[data-i]', container).forEach((tr) => tr.onclick = (e) => {
+    if (e.target.closest('td.ck')) return;
+    showRow(page, page.rows[+tr.dataset.i], fetchRow, pick);
+  });
+  if (pick) {
+    const sync = () => {
+      const boxes = $$('input[data-ck]', container);
+      let on = 0;
+      boxes.forEach((b) => { const st = pick.rowState(b.dataset.ck); b.checked = st === 'all'; b.indeterminate = st === 'some'; if (st !== 'none') on++; });
+      const all = $('input[data-ckall]', container);
+      if (all) { all.checked = on > 0 && on === boxes.length; all.indeterminate = on > 0 && on < boxes.length; all.disabled = !pick.enabled; }
+    };
+    $$('input[data-ck]', container).forEach((b) => b.onchange = () => pick.setRow(b.dataset.ck, b.checked));
+    const all = $('input[data-ckall]', container);
+    if (all) all.onchange = () => page.rows.forEach((r) => pick.setRow(r.id, all.checked));
+    pick.watch(container, sync);
+    sync();
+  }
   $$('[data-pg]', container).forEach((b) => b.onclick = () => onPage(b.dataset.pg === 'next' ? page.offset + page.rows.length : Math.max(0, page.offset - 100)));
 }
 
 // Drawer chi tiết một dòng: bản ghi trước/sau, ô JSON trải phẳng thành từng trường, ảnh hưởng.
-async function showRow(page, r, fetchRow) {
+async function showRow(page, r, fetchRow, pick) {
   openDrawer('<div class="loading"><span class="spin"></span> Đang tải…</div>');
   if (fetchRow) {
     try { const p = await fetchRow(r.id); if (p.rows && p.rows[0]) r = p.rows[0]; } catch (e) { toast(e.message, 'err'); }
@@ -302,14 +321,20 @@ async function showRow(page, r, fetchRow) {
   if (r.impact && r.impact.length) h += `<div class="card"><h4>🔗 Ảnh hưởng tới bảng khác</h4>${impactHTML(r.impact)}</div>`;
   else if (r.kind !== 'same') h += `<div class="card mu">🔗 Không phát hiện bảng nào liên quan tới dòng này.</div>`;
   const showOld = r.kind === 'mod' || r.kind === 'del', showNew = r.kind !== 'del';
-  h += `<table class="rec"><tr><th>Cột</th>${showOld ? '<th>Trước</th>' : ''}${showNew ? `<th>${r.kind === 'same' ? 'Giá trị' : 'Sau'}</th>` : ''}</tr>`;
+  const pk = pick && pick.enabled ? pick : null;
+  if (pk) {
+    const what = { add: 'Thêm dòng này vào A', del: 'Xoá dòng này khỏi A', mod: 'Lấy toàn bộ thay đổi của dòng này' }[r.kind];
+    h += `<div class="card pickcard"><label><input type="checkbox" data-prow> <b>${what}</b></label>${r.kind === 'mod' ? '<div class="mu" style="margin-top:4px">…hoặc chỉ tick từng cột / từng trường JSON bên dưới.</div>' : ''}</div>`;
+  }
+  const pkCol = pk && r.kind === 'mod';
+  h += `<table class="rec"><tr>${pkCol ? '<th class="ck"></th>' : ''}<th>Cột</th>${showOld ? '<th>Trước</th>' : ''}${showNew ? `<th>${r.kind === 'same' ? 'Giá trị' : 'Sau'}</th>` : ''}</tr>`;
   const jsonCols = [];
   for (const c of r.cells) {
     const isJ = (c.fields && c.fields.length) || c.is_json;
     const cell = (v) => isJ && v && v.t === 'text' ? `<span class="jtag">JSON</span><a class="jlink" data-col="${esc(c.col)}">xem từng trường ↓</a>` : `<span class="mono">${fmtVal(v, 400)}</span>`;
     let changedNote = '';
     if (isJ && c.changed && c.fields) changedNote = ` <span class="m">(${c.fields.filter((f) => f.op !== 'same').length} trường đổi)</span>`;
-    h += `<tr class="${c.changed ? 'chg' : ''}"><th>${esc(c.col)}${changedNote}</th>${showOld ? `<td>${cell(c.old)}</td>` : ''}${showNew ? `<td>${cell(c.new)}</td>` : ''}</tr>`;
+    h += `<tr class="${c.changed ? 'chg' : ''}">${pkCol ? `<td class="ck">${c.changed ? `<input type="checkbox" data-pcol="${esc(c.col)}">` : ''}</td>` : ''}<th>${esc(c.col)}${changedNote}</th>${showOld ? `<td>${cell(c.old)}</td>` : ''}${showNew ? `<td>${cell(c.new)}</td>` : ''}</tr>`;
     if (isJ) jsonCols.push(c);
   }
   h += '</table>';
@@ -317,7 +342,7 @@ async function showRow(page, r, fetchRow) {
     const two = r.kind === 'mod';
     h += `<div class="card" id="jcol-${esc(c.col)}"><h4>{ } ${esc(c.col)}${c.changed ? ' — thay đổi bên trong JSON' : ''}</h4>`;
     if (two && c.json && c.json.length && c.fields) {
-      h += `<div class="mu" style="margin-bottom:6px">Tóm tắt: ${c.json.length} thay đổi (nhánh thêm/xoá nguyên khối được gói lại)</div>` + jsonSummary(c.json, c.fields);
+      h += `<div class="mu" style="margin-bottom:6px">Tóm tắt: ${c.json.length} thay đổi (nhánh thêm/xoá nguyên khối được gói lại)${pkCol ? ' — tick để chỉ lấy những trường muốn merge' : ''}</div>` + jsonSummary(c.json, c.fields, pkCol ? c.col : null);
       h += `<details style="margin-top:10px"><summary><b>Chi tiết từng trường</b> <span class="mu">(${c.fields.filter((f) => f.op !== 'same').length} trường đổi / ${c.fields.length})</span></summary><div style="margin-top:6px">${jsonFieldTable(c.fields, two, 'jft' + i)}</div></details>`;
     } else {
       h += c.fields ? jsonFieldTable(c.fields, two, 'jft' + i) : jsonChanges(c.json);
@@ -330,6 +355,21 @@ async function showRow(page, r, fetchRow) {
   openDrawer(h);
   const d = $('#drawer');
   bindJSONTables(d);
+  if (pk) {
+    const sync = () => {
+      const rs = pk.rowState(r.id);
+      const rb = $('input[data-prow]', d);
+      if (rb) { rb.checked = rs === 'all'; rb.indeterminate = rs === 'some'; }
+      $$('input[data-pcol]', d).forEach((b) => { const st = pk.colState(r.id, b.dataset.pcol, r); b.checked = st === 'all'; b.indeterminate = st === 'some'; });
+      $$('input[data-ppath]', d).forEach((b) => { b.checked = pk.pathState(r.id, b.dataset.pc, b.dataset.ppath, r); });
+    };
+    const rb = $('input[data-prow]', d);
+    if (rb) rb.onchange = () => pk.setRow(r.id, rb.checked);
+    $$('input[data-pcol]', d).forEach((b) => b.onchange = () => pk.setCol(r.id, b.dataset.pcol, b.checked, r));
+    $$('input[data-ppath]', d).forEach((b) => b.onchange = () => pk.setPath(r.id, b.dataset.pc, b.dataset.ppath, b.checked, r));
+    pk.watch(d, sync);
+    sync();
+  }
   $$('.jlink', d).forEach((a) => a.onclick = () => { const t = document.getElementById('jcol-' + a.dataset.col); if (t) t.scrollIntoView({ behavior: 'smooth' }); });
 }
 
@@ -462,10 +502,10 @@ async function diffTablePane(el, t, src, params = {}) {
     pane.innerHTML = '<div class="loading"><span class="spin"></span></div>';
     const page = await (src.load ? src.load({ table: t.name, kind: st.kind, offset: st.offset, filter: st.filter })
       : api.get('/api/rows', { from: src.from, to: src.to, table: t.name, kind: st.kind, offset: st.offset, limit: 100, filter: st.filter, impact: 1 }));
-    pane.innerHTML = gridHTML(page, { onlyChanged: st.only }) + pagerHTML(page);
+    pane.innerHTML = gridHTML(page, { onlyChanged: st.only, pick: src.pick }) + pagerHTML(page);
     const fetchRow = (id) => (src.load ? src.load({ table: t.name, kind: 'all', key: id, fields: 1 })
       : api.get('/api/rows', { from: src.from, to: src.to, table: t.name, key: id, fields: 1, impact: 1 }));
-    bindGrid(pane, page, (off) => { st.offset = off; load(); }, fetchRow);
+    bindGrid(pane, page, (off) => { st.offset = off; load(); }, fetchRow, src.pick);
   };
   $$('[data-k]', segK).forEach((s) => s.onclick = () => { st.kind = s.dataset.k; st.offset = 0; load(); });
   $$('#v-seg [data-v]', el).forEach((s) => s.onclick = () => { st.view = s.dataset.v; load(); });
@@ -651,7 +691,7 @@ async function checkout(name) {
   });
 }
 
-$('#pill-branch').onclick = async () => {
+if ($('#pill-branch')) $('#pill-branch').onclick = async () => {
   if (!state.repo || !state.repo.opened) return;
   const branches = await api.get('/api/branches');
   const m = modal(`<h3>Chuyển branch</h3><div class="fslist">${branches.map((b) => `<div data-b="${esc(b.name)}">${b.current ? '✓' : '⎇'} ${esc(b.name)} <span class="mu" style="margin-left:auto">${b.commit ? esc(short(firstLine(b.commit.message), 40)) : ''}</span></div>`).join('')}</div>
@@ -826,36 +866,244 @@ async function mergeStartScreen() {
   $('#mf-go').onclick = () => { const p = slot.get(); if (!p) return toast('Chọn file .db', 'err'); startMerge({ file: p, base: $('#mf-base').value }); };
 }
 
-// ============ màn hình: So sánh 2 file ============
+// ============ màn hình: So sánh & Merge (chọn thay đổi từ B áp vào A) ============
+
+/* Mô hình lựa chọn. Mỗi bảng: { all, except:Set(id), rows:{ id: { all, cols:{ col: { all, paths:Set } } } } }
+   - all=true: lấy mọi thay đổi của bảng (trừ các dòng trong except / được chọn riêng trong rows). */
+function makePick(tables, onChange) {
+  const sel = {};
+  const watchers = new Map();
+  const info = Object.fromEntries(tables.map((t) => [t.name, t]));
+  const T = (t) => sel[t] || (sel[t] = { all: false, except: new Set(), rows: {} });
+  const changedCols = (row) => row.cells.filter((c) => c.changed).map((c) => c.col);
+  const pathsOf = (row, col) => ((row.cells.find((c) => c.col === col) || {}).json || []).map((j) => j.path);
+  const notify = () => {
+    for (const [el, fn] of watchers) { if (el.isConnected) fn(); else watchers.delete(el); }
+    onChange();
+  };
+  const cleanup = (t) => {
+    const s = sel[t];
+    if (s && !s.all && !Object.keys(s.rows).length) delete sel[t];
+  };
+  const P = {
+    canRows: (t) => info[t] && info[t].status === 'modified' && !info[t].schema_changed,
+    tableState(t) {
+      const s = sel[t];
+      if (!s) return 'none';
+      if (s.all && !s.except.size && !Object.keys(s.rows).length) return 'all';
+      return 'some';
+    },
+    setTable(t, on) { if (on) sel[t] = { all: true, except: new Set(), rows: {} }; else delete sel[t]; notify(); },
+    rowState(t, id) {
+      const s = sel[t];
+      if (!s) return 'none';
+      const r = s.rows[id];
+      if (r) return r.all ? 'all' : (Object.keys(r.cols).length ? 'some' : 'none');
+      return s.all && !s.except.has(id) ? 'all' : 'none';
+    },
+    setRow(t, id, on) {
+      const s = T(t);
+      delete s.rows[id];
+      if (s.all) { if (on) s.except.delete(id); else s.except.add(id); } else if (on) s.rows[id] = { all: true, cols: {} };
+      cleanup(t); notify();
+    },
+    // tách dòng khỏi chế độ "cả bảng" để chọn từng cột
+    rowObj(t, id, row) {
+      const s = T(t);
+      const st = P.rowState(t, id);
+      let r = s.rows[id];
+      if (!r) { r = s.rows[id] = { all: st === 'all', cols: {} }; if (s.all) s.except.add(id); }
+      if (r.all) { r.all = false; for (const c of changedCols(row)) r.cols[c] = { all: true, paths: new Set() }; }
+      return r;
+    },
+    normRow(t, id, row) {
+      const s = sel[t]; const r = s.rows[id];
+      const cols = changedCols(row);
+      if (cols.length && cols.every((c) => r.cols[c] && r.cols[c].all)) { r.all = true; r.cols = {}; }
+      if (!r.all && !Object.keys(r.cols).length) delete s.rows[id];
+      else if (r.all && s.all) { delete s.rows[id]; s.except.delete(id); }
+      cleanup(t);
+    },
+    colState(t, id, col, row) {
+      if (P.rowState(t, id) === 'all') return 'all';
+      const r = sel[t] && sel[t].rows[id];
+      const c = r && r.cols[col];
+      if (!c) return 'none';
+      if (c.all) return 'all';
+      return c.paths.size ? 'some' : 'none';
+    },
+    setCol(t, id, col, on, row) {
+      const r = P.rowObj(t, id, row);
+      if (on) r.cols[col] = { all: true, paths: new Set() }; else delete r.cols[col];
+      P.normRow(t, id, row); notify();
+    },
+    pathState(t, id, col, path, row) {
+      if (P.colState(t, id, col, row) === 'all') return true;
+      const r = sel[t] && sel[t].rows[id];
+      const c = r && r.cols[col];
+      return !!(c && c.paths.has(path));
+    },
+    setPath(t, id, col, path, on, row) {
+      const r = P.rowObj(t, id, row);
+      let c = r.cols[col];
+      if (!c) c = r.cols[col] = { all: false, paths: new Set() };
+      if (c.all) { c.all = false; c.paths = new Set(pathsOf(row, col)); }
+      if (on) c.paths.add(path); else c.paths.delete(path);
+      const all = pathsOf(row, col);
+      if (!c.paths.size) delete r.cols[col];
+      else if (all.length && all.every((x) => c.paths.has(x))) { c.all = true; c.paths = new Set(); }
+      P.normRow(t, id, row); notify();
+    },
+    items() {
+      const out = [];
+      for (const [t, s] of Object.entries(sel)) {
+        const explicit = Object.keys(s.rows);
+        if (s.all) {
+          const except = [...new Set([...s.except, ...explicit])];
+          out.push(except.length ? { table: t, except } : { table: t });
+        }
+        for (const [id, r] of Object.entries(s.rows)) {
+          if (r.all) { out.push({ table: t, id }); continue; }
+          for (const [col, c] of Object.entries(r.cols)) {
+            if (c.all) out.push({ table: t, id, col });
+            else if (c.paths.size) out.push({ table: t, id, col, paths: [...c.paths] });
+          }
+        }
+      }
+      return out;
+    },
+    count() { // số dòng có lấy thay đổi
+      let rows = 0, tbls = 0;
+      for (const [t, s] of Object.entries(sel)) {
+        const ti = info[t]; let n = 0;
+        if (s.all) n += ti.added + ti.removed + ti.modified - [...s.except].filter((id) => !s.rows[id]).length - Object.keys(s.rows).length;
+        n += Object.values(s.rows).filter((r) => r.all || Object.keys(r.cols).length).length;
+        if (s.all && !ti.added && !ti.removed && !ti.modified) n = 1; // chỉ đổi cấu trúc
+        if (n > 0) { rows += n; tbls++; }
+      }
+      return { rows, tables: tbls };
+    },
+    clear() { for (const k of Object.keys(sel)) delete sel[k]; notify(); },
+    selectAll() { for (const t of tables) sel[t.name] = { all: true, except: new Set(), rows: {} }; notify(); },
+    watch(el, fn) { watchers.set(el, fn); },
+    // giao diện thu gọn cho một bảng (dùng trong lưới & drawer)
+    forTable(t) {
+      return {
+        enabled: P.canRows(t),
+        rowState: (id) => P.rowState(t, id),
+        setRow: (id, on) => P.setRow(t, id, on),
+        colState: (id, col, row) => P.colState(t, id, col, row),
+        setCol: (id, col, on, row) => P.setCol(t, id, col, on, row),
+        pathState: (id, col, path, row) => P.pathState(t, id, col, path, row),
+        setPath: (id, col, path, on, row) => P.setPath(t, id, col, path, on, row),
+        watch: P.watch,
+      };
+    },
+  };
+  return P;
+}
+
 routes.compare = async (params) => {
   const v = $('#view');
-  v.innerHTML = `<div class="content"><h2>So sánh nhanh 2 file .db</h2><div class="sub">Không cần repo — chọn 2 bản backup bất kỳ để xem khác nhau.</div>
-    <div class="two" style="margin-bottom:12px"><div id="cA"></div><div id="cB"></div></div>
-    <div class="toolbar"><button class="primary" id="c-go">⇄ So sánh</button><button id="c-sql" disabled>⇩ Tải SQL patch (A → B)</button></div><div id="c-out"></div></div>`;
-  const a = fileSlot($('#cA'), 'File A (cũ)', () => {}), b = fileSlot($('#cB'), 'File B (mới)', () => {});
-  if (params.a) a.set(params.a); if (params.b) b.set(params.b);
-  const run = async (table) => guard(async () => {
-    const pa = a.get(), pb = b.get(); if (!pa || !pb) return toast('Chọn đủ 2 file', 'err');
-    const out = $('#c-out'); out.innerHTML = '<div class="loading"><span class="spin"></span> Đang đọc 2 file…</div>';
+  v.innerHTML = `<div class="content cmp-page"><h2>So sánh &amp; Merge</h2>
+    <div class="sub">Chọn <b>A</b> là file sẽ được cập nhật, <b>B</b> là file có thay đổi muốn lấy. Tick những thay đổi muốn đưa từ B sang A (cả bảng, từng dòng, từng cột hoặc từng trường JSON), xem trước rồi áp dụng.</div>
+    <div class="slots"><div><div class="slot-lbl">A — file đích (sẽ được cập nhật)</div><div id="cA"></div></div>
+      <button id="c-swap" title="Đổi chỗ A và B">⇄</button>
+      <div><div class="slot-lbl">B — file nguồn (lấy thay đổi từ đây)</div><div id="cB"></div></div></div>
+    <div class="toolbar"><button class="primary" id="c-go">So sánh</button><button id="c-sql" disabled>⇩ SQL patch (A → B)</button></div>
+    <div id="c-out"></div></div>
+    <div class="pickbar" id="pickbar" hidden><span id="pk-count"></span><span class="grow"></span>
+      <button id="pk-clear">Bỏ chọn</button><button id="pk-preview">👁 Xem trước</button>
+      <button class="ok" id="pk-apply">✓ Áp dụng vào A</button><button id="pk-save">💾 Lưu thành file mới…</button></div>`;
+  const a = fileSlot($('#cA'), 'Chưa chọn file A', () => {}), b = fileSlot($('#cB'), 'Chưa chọn file B', () => {});
+  if (params.a) a.set(params.a);
+  if (params.b) b.set(params.b);
+  $('#c-swap').onclick = () => { const x = a.get(), y = b.get(); if (y) a.set(y); if (x) b.set(x); };
+
+  const run = async () => guard(async () => {
+    const pa = a.get(), pb = b.get();
+    if (!pa || !pb) return toast('Chọn đủ 2 file', 'err');
+    const out = $('#c-out');
+    $('#pickbar').hidden = true;
+    out.innerHTML = '<div class="loading"><span class="spin"></span> Đang đọc 2 file…</div>';
     const d = await api.get('/api/compare', { a: pa, b: pb });
-    $('#c-sql').disabled = false; $('#c-sql').onclick = () => { location.href = `/api/compare/sql?a=${encodeURIComponent(pa)}&b=${encodeURIComponent(pb)}`; };
-    out.innerHTML = `<div class="stats"><div class="stat"><b class="a">+${num(d.added)}</b><span>dòng thêm</span></div><div class="stat"><b class="m">~${num(d.modified)}</b><span>dòng sửa</span></div>
-      <div class="stat"><b class="d">−${num(d.removed)}</b><span>dòng xoá</span></div><div class="stat"><b>${d.tables.length}</b><span>bảng thay đổi · ${num(d.unchanged_tables)} giống nhau</span></div></div>
-      <table class="g" id="c-tbl"><tr><th>Bảng</th><th>Trạng thái</th><th>+ Thêm</th><th>~ Sửa</th><th>− Xoá</th><th>Cấu trúc</th></tr>
-      ${d.tables.map((t) => `<tr data-t="${esc(t.name)}"><td><b>${esc(t.name)}</b></td><td class="${t.status === 'added' ? 'a' : t.status === 'removed' ? 'd' : 'm'}">${{ added: 'Bảng mới', removed: 'Bị xoá', modified: 'Đã đổi' }[t.status]}</td>
-        <td class="a">${num(t.added)}</td><td class="m">${num(t.modified)}</td><td class="d">${num(t.removed)}</td><td>${t.schema_changed ? `<span class="m">${t.added_cols ? '+' + esc(t.added_cols.join(', ')) : 'đổi'}</span>` : '<span class="mu">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="mu">Hai file giống hệt nhau.</td></tr>'}</table>
-      <div id="c-impact" style="margin-top:14px"></div><div id="c-detail" style="margin-top:14px"></div>`;
-    $$('#c-tbl tr[data-t]').forEach((tr) => tr.onclick = () => {
-      const t = d.tables.find((x) => x.name === tr.dataset.t);
+    $('#c-sql').disabled = false;
+    $('#c-sql').onclick = () => { location.href = `/api/compare/sql?a=${encodeURIComponent(pa)}&b=${encodeURIComponent(pb)}`; };
+    if (!d.tables.length) { out.innerHTML = '<div class="banner ok">✓ Hai file giống hệt nhau — không có gì để merge.</div>'; return; }
+
+    const pick = makePick(d.tables, () => refresh());
+    out.innerHTML = `<div class="stats"><div class="stat"><b class="a">+${num(d.added)}</b><span>dòng chỉ có ở B</span></div><div class="stat"><b class="m">~${num(d.modified)}</b><span>dòng khác nhau</span></div>
+      <div class="stat"><b class="d">−${num(d.removed)}</b><span>dòng chỉ có ở A</span></div><div class="stat"><b>${d.tables.length}</b><span>bảng khác nhau · ${num(d.unchanged_tables)} giống nhau</span></div></div>
+      <details id="c-impact-wrap"><summary class="mu">🔗 Bảng có thể bị ảnh hưởng nếu lấy toàn bộ thay đổi</summary><div id="c-impact" style="margin-top:8px"></div></details>
+      <div class="cmpgrid"><div class="card tlist"><div class="toolbar" style="margin-bottom:6px"><b>Bảng khác nhau</b><span class="grow"></span><a id="pk-all">chọn tất cả</a></div>
+        ${d.tables.map((t) => `<div class="titem" data-t="${esc(t.name)}"><input type="checkbox" data-tck="${esc(t.name)}">
+          <span class="tname">${esc(t.name)}</span><span class="n">${t.added ? `<span class="a">+${num(t.added)}</span>` : ''}${t.modified ? `<span class="m">~${num(t.modified)}</span>` : ''}${t.removed ? `<span class="d">-${num(t.removed)}</span>` : ''}
+          ${t.status !== 'modified' ? `<span class="m">${t.status === 'added' ? 'bảng mới' : 'bảng bị xoá'}</span>` : t.schema_changed ? '<span class="m">đổi cấu trúc</span>' : ''}</span></div>`).join('')}
+        <div class="mu" style="margin-top:8px;font-size:12px">Tick ô bên trái để lấy cả bảng; bấm vào tên bảng để chọn từng dòng.</div></div>
+        <div id="c-detail"><div class="card mu">← Bấm vào một bảng để xem chi tiết và chọn từng dòng / cột / trường JSON.</div></div></div>`;
+
+    const refresh = () => {
+      $$('input[data-tck]').forEach((cb) => { const st = pick.tableState(cb.dataset.tck); cb.checked = st === 'all'; cb.indeterminate = st === 'some'; });
+      const { rows, tables } = pick.count();
+      $('#pickbar').hidden = false;
+      $('#pk-count').innerHTML = rows ? `Đã chọn <b>${num(rows)}</b> thay đổi trong <b>${tables}</b> bảng để đưa từ B sang A` : '<span class="mu">Chưa chọn thay đổi nào</span>';
+      ['pk-preview', 'pk-apply', 'pk-save', 'pk-clear'].forEach((id) => { $('#' + id).disabled = !rows; });
+    };
+    $$('input[data-tck]').forEach((cb) => cb.onchange = () => pick.setTable(cb.dataset.tck, cb.checked));
+    $('#pk-all').onclick = () => pick.selectAll();
+    $$('.titem').forEach((el) => el.onclick = (e) => {
+      if (e.target.matches('input')) return;
+      $$('.titem').forEach((x) => x.classList.toggle('on', x === el));
+      const t = d.tables.find((x) => x.name === el.dataset.t);
       const det = $('#c-detail'); det.innerHTML = '';
-      diffTablePane(det, t, { title: 'A → B', load: (q) => api.get('/api/compare/rows', { a: pa, b: pb, ...q, limit: 100, impact: 1 }) });
-      det.scrollIntoView({ behavior: 'smooth' });
+      const note = pick.canRows(t.name) ? '' : `<div class="banner warn">Bảng này ${t.status === 'added' ? 'chỉ có ở B' : t.status === 'removed' ? 'chỉ có ở A' : 'bị đổi cấu trúc'} — chỉ có thể lấy <b>cả bảng</b> (tick ô bên trái).</div>`;
+      det.innerHTML = note;
+      diffTablePane(det, t, { title: 'A → B (dòng “+” chỉ có ở B, “−” chỉ có ở A)', pick: pick.forTable(t.name),
+        load: (q) => api.get('/api/compare/rows', { a: pa, b: pb, ...q, limit: 100, impact: 1 }) });
     });
-    if (d.tables.length) impactBox($('#c-impact'), () => api.get('/api/compare', { a: pa, b: pb, impact: 1 }).then((x) => x.impact));
+    $('#pk-clear').onclick = () => pick.clear();
+    $('#pk-preview').onclick = () => previewPick(pa, pb, pick, run);
+    $('#pk-apply').onclick = () => applyPick(pa, pb, pick, '', run);
+    $('#pk-save').onclick = async () => {
+      const outPath = await promptBox('Lưu kết quả thành file mới', 'A không bị thay đổi; kết quả (A + thay đổi đã chọn) được ghi ra file này:', pa.replace(/(\.[^.\\/]+)?$/, '-merged$1'));
+      if (outPath) applyPick(pa, pb, pick, outPath, run);
+    };
+    refresh();
+    $('#c-impact-wrap').ontoggle = () => {
+      if ($('#c-impact-wrap').open && !$('#c-impact').innerHTML) impactBox($('#c-impact'), () => api.get('/api/compare', { a: pa, b: pb, impact: 1 }).then((x) => x.impact));
+    };
   });
   $('#c-go').onclick = () => run();
   if (params.a && params.b) run();
 };
+
+async function previewPick(pa, pb, pick, rerun) {
+  await guard(async () => {
+    const m = modal('<h3>Xem trước kết quả</h3><div class="loading"><span class="spin"></span> Đang tính…</div>');
+    const r = await api.post('/api/compare/preview', { a: pa, b: pb, items: pick.items() });
+    const d = r.diff;
+    const warn = (d.impact || []).filter((i) => i.warnings);
+    m.innerHTML = `<h3>Xem trước: A sẽ thay đổi thế nào</h3>
+      <div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><b class="a">+${num(r.report.added)}</b><span>dòng thêm vào A</span></div>
+        <div class="stat"><b class="m">~${num(r.report.modified)}</b><span>dòng sửa</span></div><div class="stat"><b class="d">−${num(r.report.removed)}</b><span>dòng xoá khỏi A</span></div></div>
+      <table class="g"><tr><th>Bảng</th><th>+</th><th>~</th><th>−</th></tr>${d.tables.map((t) => `<tr><td>${esc(t.name)}${t.schema_changed ? ' <span class="m">(cấu trúc)</span>' : ''}</td><td class="a">${num(t.added)}</td><td class="m">${num(t.modified)}</td><td class="d">${num(t.removed)}</td></tr>`).join('')}</table>
+      ${warn.length ? `<div class="banner warn" style="margin-top:12px;display:block"><b>⚠ Cần chú ý — ảnh hưởng tới bảng khác:</b>${warn.map((i) => `<div style="margin-top:4px"><b>${esc(i.table)}</b>: ${(i.messages || []).map(esc).join('<br>')}</div>`).join('')}
+        <div class="mu" style="margin-top:6px">Ví dụ: thêm dòng Turn nhưng không thêm Bill mà nó trỏ tới. Có thể quay lại tick thêm các dòng liên quan.</div></div>` : '<div class="banner ok" style="margin-top:12px">✓ Không phát hiện vấn đề liên kết giữa các bảng.</div>'}
+      <div class="actions"><button onclick="closeModal()">Đóng</button><button id="pv-save">💾 Lưu thành file mới…</button><button class="ok" id="pv-apply">✓ Áp dụng vào A</button></div>`;
+    $('#pv-apply', m).onclick = () => { closeModal(); applyPick(pa, pb, pick, '', rerun); };
+    $('#pv-save', m).onclick = () => { closeModal(); $('#pk-save').click(); };
+  });
+}
+
+async function applyPick(pa, pb, pick, output, rerun) {
+  if (!output && !await confirmBox('Áp dụng vào A?', `File <code>${esc(pa)}</code> sẽ được ghi lại với các thay đổi đã chọn. Bản sao lưu được tạo tự động trước khi ghi.<br><b>Hãy đóng phần mềm POS đang dùng file này.</b>`, 'Áp dụng')) return;
+  await guard(async () => {
+    const r = await api.post('/api/compare/apply', { a: pa, b: pb, items: pick.items(), output });
+    const rp = r.report;
+    toast(`Đã ghi ${r.output}\n+${rp.added} ~${rp.modified} −${rp.removed} dòng trong ${rp.tables} bảng` + (r.backup ? `\nSao lưu A: ${r.backup}` : ''), 'ok');
+    if (!output) rerun(); // A đã đổi → so sánh lại để thấy phần còn khác
+  });
+}
 
 // ============ màn hình: Duyệt dữ liệu ============
 routes.browse = async (params) => {
@@ -953,8 +1201,8 @@ routes.settings = async () => {
 
 // ============ khởi động ============
 $$('#nav a').forEach((a) => a.onclick = () => go(a.dataset.route));
-$('#btn-rescan').onclick = () => { state.repo = null; render(); };
-$('#btn-switch').onclick = async () => {
+if ($('#btn-rescan')) $('#btn-rescan').onclick = () => { state.repo = null; render(); };
+if ($('#btn-switch')) $('#btn-switch').onclick = async () => {
   const p = await pickFile('Mở repo / file .db khác'); if (!p) return;
   await guard(async () => {
     try { await api.post('/api/repo/open', { path: p }); }

@@ -15,10 +15,18 @@ make windows            # ./bin/dbgit.exe (Windows 64-bit)
 make test
 ```
 
-## Dùng nhanh
+## Dùng nhanh — So sánh & Merge (giao diện web)
 
-**Windows:** chạy `dbgit.exe` (hoặc kéo thả file `.db` vào `dbgit.exe`) — trình duyệt sẽ mở
-`http://127.0.0.1:7788`, chọn file DB rồi bấm “Bắt đầu theo dõi”.
+Chạy `dbgit.exe` → trình duyệt mở `http://127.0.0.1:7788`:
+
+1. Chọn **A** (file đích, sẽ được cập nhật) và **B** (file có thay đổi muốn lấy) → **So sánh**.
+2. Tick những thay đổi muốn đưa từ B sang A: cả bảng (ô bên trái), từng dòng (cột ô tick trong lưới),
+   hoặc bấm vào dòng để tick từng cột / từng trường JSON (vd. chỉ lấy nhóm dịch vụ `[name=Acrylic]`).
+3. **Xem trước** (kèm cảnh báo liên kết giữa các bảng) → **Áp dụng vào A** (tự sao lưu A vào
+   `.dbgit/backup` cạnh file A) hoặc **Lưu thành file mới**.
+
+Không cần tạo repo. Các tính năng kiểu git bên dưới (commit, branch, lịch sử) vẫn có ở dòng lệnh
+nhưng đã ẩn khỏi giao diện.
 
 **Dòng lệnh:**
 
