@@ -9,8 +9,10 @@ import (
 
 type jsonCmd struct{}
 
-func (jsonCmd) Name() string    { return "json" }
-func (jsonCmd) Summary() string { return "So sánh 2 file JSON theo từng trường (không cần repo)" }
+func (jsonCmd) Name() string { return "json" }
+func (jsonCmd) Summary() string {
+	return "So sánh 2 file JSON theo từng trường (không cần repo)"
+}
 func (jsonCmd) Run(ctx *Context, args []string) error {
 	fs := newFlags(ctx, "json", "<a.json> <b.json> [--all]")
 	all := fs.Bool("all", false, "liệt kê cả trường không đổi")
