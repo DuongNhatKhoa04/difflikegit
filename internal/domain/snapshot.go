@@ -21,8 +21,9 @@ type TableMeta struct {
 	Name         string       `json:"name"`
 	SQL          string       `json:"sql"`
 	Columns      []Column     `json:"columns"`
-	Key          []string     `json:"key,omitempty"` // rỗng => so theo nội dung cả dòng
-	KeySource    string       `json:"key_source"`    // pk | unique | content | config
+	Key          []string     `json:"key,omitempty"` // rỗng => theo rowid (RowidKey) hoặc theo nội dung
+	RowidKey     bool         `json:"rowid_key,omitempty"`
+	KeySource    string       `json:"key_source"` // pk | unique | content | config
 	WithoutRowid bool         `json:"without_rowid,omitempty"`
 	ForeignKeys  []ForeignKey `json:"fks,omitempty"`
 	Order        int          `json:"order"`
@@ -35,7 +36,27 @@ type ForeignKey struct {
 	ToCols   []string `json:"to"`
 }
 
-func (t *TableMeta) ContentKeyed() bool { return len(t.Key) == 0 }
+// ContentKeyed: bảng không khoá và không có rowid → nhận diện dòng theo nội dung.
+func (t *TableMeta) ContentKeyed() bool { return len(t.Key) == 0 && !t.RowidKey }
+
+// KeySig mô tả cách nhận diện dòng (để biết 2 phiên bản có cùng kiểu khoá không).
+func (t *TableMeta) KeySig() string {
+	switch {
+	case t.RowidKey:
+		return "\x01rowid"
+	case len(t.Key) == 0:
+		return "\x01content"
+	}
+	return strings.Join(t.Key, "\x00")
+}
+
+// KeyCols trả về tên khoá để hiển thị.
+func (t *TableMeta) KeyCols() []string {
+	if t.RowidKey {
+		return []string{"rowid"}
+	}
+	return t.Key
+}
 
 func (t *TableMeta) ColIndex(name string) int {
 	for i, c := range t.Columns {
@@ -64,7 +85,7 @@ func (t *TableMeta) SameShape(o *TableMeta) bool {
 			return false
 		}
 	}
-	return strings.Join(t.Key, "\x00") == strings.Join(o.Key, "\x00")
+	return t.KeySig() == o.KeySig()
 }
 
 // SchemaObj là index / trigger / view.
@@ -144,13 +165,17 @@ func (t *TableSnap) SortedKeys() []string {
 func (t *TableSnap) AddRow(r Row, rowid int64, hasID bool) {
 	h := HashBytes(EncodeRow(r))
 	t.Rows[h] = r
-	key := t.KeyOf(r, h)
+	key := t.KeyOf(r, h, rowid, hasID)
 	t.Entries[key] = Entry{Hash: h, Rowid: rowid, HasID: hasID}
 }
 
-// KeyOf tính khoá của dòng. Bảng không khoá: hash + "#n" (đa tập).
-func (t *TableSnap) KeyOf(r Row, h Hash) string {
-	if t.Meta.ContentKeyed() {
+// KeyOf tính khoá của dòng: theo cột khoá, theo rowid, hoặc (bảng không khoá,
+// không rowid) theo nội dung: hash + "#n" (đa tập).
+func (t *TableSnap) KeyOf(r Row, h Hash, rowid int64, hasID bool) string {
+	if t.Meta.RowidKey && hasID {
+		return RowidKey(rowid)
+	}
+	if len(t.Meta.Key) == 0 {
 		base := h.Hex()
 		for n := 0; ; n++ {
 			k := base + "#" + strconv.Itoa(n)
@@ -260,7 +285,7 @@ func defaultValue(c Column) Value {
 // Rekey dựng lại bảng theo khoá của meta mới (khi định nghĩa khoá thay đổi).
 func (t *TableSnap) Rekey(target *TableMeta) (*TableSnap, error) {
 	m := *t.Meta
-	m.Key = nil
+	m.Key, m.RowidKey = nil, target.RowidKey
 	for _, k := range target.Key {
 		if t.Meta.ColIndex(k) >= 0 {
 			m.Key = append(m.Key, k)
@@ -278,8 +303,11 @@ func (t *TableSnap) Rekey(target *TableMeta) (*TableSnap, error) {
 			return nil, err
 		}
 		nt.Rows[e.Hash] = r
-		nk := nt.KeyOf(r, e.Hash)
+		nk := nt.KeyOf(r, e.Hash, e.Rowid, e.HasID)
 		nt.Entries[nk] = e
 	}
 	return nt, nil
 }
+
+// RowidKey là khoá của dòng theo rowid.
+func RowidKey(rowid int64) string { return EncodeKey([]Value{IntV(rowid)}) }

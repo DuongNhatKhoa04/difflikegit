@@ -297,3 +297,57 @@ func describe(rels []relation.Relation) []string {
 	}
 	return out
 }
+
+// Bảng không khai báo khoá (như Service.description): sửa nội dung phải hiện là "sửa 1 dòng"
+// với thay đổi theo từng trường JSON, không phải xoá + thêm; merge phải gộp được theo trường.
+func TestTableWithoutKeyUsesRowid(t *testing.T) {
+	path := newPOS(t)
+	edit(t, path, `CREATE TABLE Service (description TEXT)`,
+		`INSERT INTO Service VALUES ('[{"name":"WAXING","price":0.0},{"name":"Dip","price":0.0}]')`)
+	app := newApp()
+	defer app.Close()
+	_, err := app.Init(path, "t")
+	ok(t, err)
+	edit(t, path, `UPDATE Service SET description='[{"name":"WAXING","price":0.0},{"name":"Acrylic","price":5.0},{"name":"Dip","price":0.0}]'`)
+	changes, err := app.Changes()
+	ok(t, err)
+	page, err := changes.Rows(usecase.RowQuery{Table: "Service"})
+	ok(t, err)
+	if page.Total != 1 || page.Rows[0].Kind != "mod" {
+		t.Fatalf("phải là 1 dòng sửa, có %d dòng kind=%s", page.Total, page.Rows[0].Kind)
+	}
+	if js := page.Rows[0].Cells[0].JSON; len(js) != 1 || js[0].Path != "[name=Acrylic]" || js[0].Op != "add" {
+		t.Fatalf("JSON diff: %+v", js)
+	}
+	_, err = changes.Commit("thêm Acrylic", "")
+	ok(t, err)
+
+	// merge: 2 máy sửa 2 dịch vụ khác nhau trong cùng ô → tự gộp, vẫn 1 dòng
+	br, err := app.Branches()
+	ok(t, err)
+	ok(t, br.Create("may-2", "HEAD~1"))
+	_, err = br.Checkout("may-2", false)
+	ok(t, err)
+	edit(t, path, `UPDATE Service SET description='[{"name":"WAXING","price":0.0},{"name":"Dip","price":9.0}]'`)
+	_, err = changes.Commit("Dip 9", "")
+	ok(t, err)
+	_, err = br.Checkout("main", false)
+	ok(t, err)
+	m, err := app.Merges()
+	ok(t, err)
+	out, err := m.StartMerge("may-2", "", "")
+	ok(t, err)
+	if out.View.Total != 0 {
+		t.Fatalf("không được có conflict: %+v", out.View.Conflicts)
+	}
+	_, _, err = m.Finish("", "")
+	ok(t, err)
+	db := openRW(t, path)
+	defer db.Close()
+	var n int
+	var desc string
+	ok(t, db.QueryRow(`SELECT count(*), max(description) FROM Service`).Scan(&n, &desc))
+	if n != 1 || desc != `[{"name":"WAXING","price":0.0},{"name":"Acrylic","price":5.0},{"name":"Dip","price":9.0}]` {
+		t.Fatalf("Service sau merge: %d dòng, %s", n, desc)
+	}
+}

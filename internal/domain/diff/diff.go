@@ -185,18 +185,18 @@ func diffTable(name string, ta, tb *domain.TableSnap, opts *Options) (*Table, er
 		td.AddKeys = tb.SortedKeys()
 		td.Added, td.NewRows = len(td.AddKeys), len(tb.Entries)
 		td.SchemaChanged = true
-		td.Key, td.KeySource = tb.Meta.Key, tb.Meta.KeySource
+		td.Key, td.KeySource = tb.Meta.KeyCols(), tb.Meta.KeySource
 		return td, nil
 	case tb == nil:
 		td.Status, td.Old, td.OldSQL = "removed", ta.Meta, ta.Meta.SQL
 		td.DelKeys = ta.SortedKeys()
 		td.Removed, td.OldRows = len(td.DelKeys), len(ta.Entries)
 		td.SchemaChanged = true
-		td.Key, td.KeySource = ta.Meta.Key, ta.Meta.KeySource
+		td.Key, td.KeySource = ta.Meta.KeyCols(), ta.Meta.KeySource
 		return td, nil
 	}
 	td.Status, td.Old, td.New = "modified", ta.Meta, tb.Meta
-	td.Key, td.KeySource = tb.Meta.Key, tb.Meta.KeySource
+	td.Key, td.KeySource = tb.Meta.KeyCols(), tb.Meta.KeySource
 	td.OldRows, td.NewRows = len(ta.Entries), len(tb.Entries)
 	if normSQL(ta.Meta.SQL) != normSQL(tb.Meta.SQL) {
 		td.SchemaChanged = true
@@ -213,7 +213,7 @@ func diffTable(name string, ta, tb *domain.TableSnap, opts *Options) (*Table, er
 		}
 	}
 	// Nếu khoá khác nhau giữa 2 phía thì khoá lại phía cũ theo khoá mới.
-	if strings.Join(ta.Meta.Key, "\x00") != strings.Join(tb.Meta.Key, "\x00") {
+	if ta.Meta.KeySig() != tb.Meta.KeySig() {
 		var err error
 		ta, err = ta.Rekey(tb.Meta)
 		if err != nil {
@@ -310,7 +310,7 @@ type Row struct {
 // RowChanges trả về chi tiết cho danh sách khoá (theo loại).
 func RowChanges(sd *Result, td *Table, kind string, keys []string) ([]Row, error) {
 	ta, tb := sd.A.Tables[td.Name], sd.B.Tables[td.Name]
-	if ta != nil && tb != nil && strings.Join(ta.Meta.Key, "\x00") != strings.Join(tb.Meta.Key, "\x00") {
+	if ta != nil && tb != nil && ta.Meta.KeySig() != tb.Meta.KeySig() {
 		var err error
 		if ta, err = ta.Rekey(tb.Meta); err != nil {
 			return nil, err

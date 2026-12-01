@@ -149,7 +149,7 @@ func buildRowPage(d *diff.Result, q RowQuery, an *relation.Analyzer) (*RowPage, 
 		return &RowPage{Table: q.Table, Rows: []RowView{}}, nil
 	}
 	meta := td.Meta()
-	page := &RowPage{Table: td.Name, Key: meta.Key, KeySource: meta.KeySource, Offset: q.Offset, Rows: []RowView{}}
+	page := &RowPage{Table: td.Name, Key: meta.KeyCols(), KeySource: meta.KeySource, Offset: q.Offset, Rows: []RowView{}}
 	page.Columns = meta.ColNames()
 	if td.Old != nil && td.New != nil {
 		for _, c := range td.Old.Columns {
@@ -282,7 +282,7 @@ func buildDataPage(s *domain.Snapshot, q RowQuery) (*RowPage, error) {
 	if t == nil {
 		return nil, fmt.Errorf("bảng %q: %w", q.Table, domain.ErrNotFound)
 	}
-	page := &RowPage{Table: t.Meta.Name, Columns: t.Meta.ColNames(), Key: t.Meta.Key, KeySource: t.Meta.KeySource, Offset: q.Offset, Rows: []RowView{}}
+	page := &RowPage{Table: t.Meta.Name, Columns: t.Meta.ColNames(), Key: t.Meta.KeyCols(), KeySource: t.Meta.KeySource, Offset: q.Offset, Rows: []RowView{}}
 	keys := t.SortedKeys()
 	f := strings.ToLower(q.Filter)
 	var matched []string

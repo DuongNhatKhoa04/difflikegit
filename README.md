@@ -45,7 +45,7 @@ Revision: `WORKING` (file hiện tại), `HEAD`, `HEAD~n`, tên branch, tag, mã
 
 | | |
 |---|---|
-| **Diff** | Theo khoá của từng bảng (PRIMARY KEY → UNIQUE NOT NULL → theo nội dung cho bảng không khoá). Phân biệt INTEGER/REAL/TEXT/BLOB. Thay đổi cấu trúc bảng, index, trigger. |
+| **Diff** | Theo khoá của từng bảng (PRIMARY KEY → UNIQUE NOT NULL → rowid cho bảng không khai báo khoá như `Service`, `Info` → theo nội dung cho bảng WITHOUT ROWID). Phân biệt INTEGER/REAL/TEXT/BLOB. Thay đổi cấu trúc bảng, index, trigger. |
 | **JSON** | Ô JSON được trải phẳng thành từng trường và so như các cột: `tip: "1200" → "1500"`, `card["2"]: (không có) → "9.99"`. Phần tử mảng được ghép theo định danh (`id`, `name`, `num`…) nên đổi thứ tự hay sửa một phần tử hiện là **sửa trường** (`[name=Pedicure].price: 30 → 35`), không phải xoá rồi thêm. |
 | **Merge 3 chiều** | Tìm tổ tiên chung → gộp tự động ở mức dòng, ô và **key JSON** (hai máy sửa 2 key khác nhau trong `Bill.Note` không bị conflict). Conflict: ô / xoá-vs-sửa / trùng khoá (2 máy cùng sinh id) / cấu trúc. Lựa chọn: Ours, Theirs, Base, giá trị tự nhập, “Gộp JSON ưu tiên Ours/Theirs”, “Giữ cả hai” (đánh lại id). |
 | **Merge file .db** | Nhập file phiên bản khác thành branch `import/…`, tự đoán commit gốc chung bằng cách chấm điểm độ giống. |

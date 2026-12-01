@@ -7,6 +7,7 @@ type TableInfo struct {
 	Name          string
 	Columns       []Column
 	UniqueIndexes [][]string // các index UNIQUE (danh sách cột)
+	WithoutRowid  bool
 }
 
 // KeyStrategy chọn khoá nhận diện dòng cho một bảng (Strategy pattern).
@@ -21,9 +22,9 @@ type KeyResolver struct{ chain []KeyStrategy }
 // NewKeyResolver tạo resolver với chuỗi chiến lược theo thứ tự ưu tiên.
 func NewKeyResolver(chain ...KeyStrategy) *KeyResolver { return &KeyResolver{chain: chain} }
 
-// DefaultKeyResolver: cấu hình người dùng → PRIMARY KEY → UNIQUE NOT NULL → theo nội dung.
+// DefaultKeyResolver: cấu hình người dùng → PRIMARY KEY → UNIQUE NOT NULL → rowid → theo nội dung.
 func DefaultKeyResolver(s *Settings) *KeyResolver {
-	return NewKeyResolver(ConfigKeyStrategy{Settings: s}, PrimaryKeyStrategy{}, UniqueKeyStrategy{}, ContentKeyStrategy{})
+	return NewKeyResolver(ConfigKeyStrategy{Settings: s}, PrimaryKeyStrategy{}, UniqueKeyStrategy{}, RowidKeyStrategy{}, ContentKeyStrategy{})
 }
 
 // Resolve trả về khoá và nguồn gốc của khoá.
@@ -49,6 +50,9 @@ func (s ConfigKeyStrategy) ResolveKey(info TableInfo) ([]string, string, bool) {
 	}
 	if len(cols) == 0 {
 		return nil, "config", true // ép so theo nội dung
+	}
+	if len(cols) == 1 && strings.EqualFold(cols[0], "rowid") && !info.WithoutRowid {
+		return nil, "rowid", true
 	}
 	var out []string
 	for _, c := range cols {
@@ -105,6 +109,17 @@ func (UniqueKeyStrategy) ResolveKey(info TableInfo) ([]string, string, bool) {
 		return nil, "", false
 	}
 	return best, "unique", true
+}
+
+// RowidKeyStrategy: bảng không khai báo khoá nhưng có rowid (mặc định của SQLite)
+// → nhận diện dòng theo rowid, nhờ vậy sửa dòng hiện là "sửa" chứ không phải xoá + thêm.
+type RowidKeyStrategy struct{}
+
+func (RowidKeyStrategy) ResolveKey(info TableInfo) ([]string, string, bool) {
+	if info.WithoutRowid {
+		return nil, "", false
+	}
+	return nil, "rowid", true
 }
 
 // ContentKeyStrategy: không có khoá — so theo nội dung cả dòng.

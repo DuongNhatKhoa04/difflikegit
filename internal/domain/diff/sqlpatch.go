@@ -103,6 +103,29 @@ func whereClause(m *domain.TableMeta, r domain.Row) string {
 
 func writeRowSQL(w io.Writer, td *Table, rc Row) {
 	t := quoteIdent(td.Name)
+	if m := td.Meta(); m.RowidKey {
+		id := domain.KeyLabel(rc.Key, false)
+		switch rc.Kind {
+		case "del":
+			fmt.Fprintf(w, "DELETE FROM %s WHERE rowid = %s;\n", t, id)
+		case "add":
+			cols := []string{"rowid"}
+			vals := []string{id}
+			for i, c := range td.New.Columns {
+				cols, vals = append(cols, quoteIdent(c.Name)), append(vals, rc.New[i].SQLLiteral())
+			}
+			fmt.Fprintf(w, "INSERT INTO %s (%s) VALUES (%s);\n", t, strings.Join(cols, ", "), strings.Join(vals, ", "))
+		case "mod":
+			var sets []string
+			for _, c := range rc.Cells {
+				sets = append(sets, quoteIdent(c.Col)+" = "+c.New.SQLLiteral())
+			}
+			if len(sets) > 0 {
+				fmt.Fprintf(w, "UPDATE %s SET %s WHERE rowid = %s;\n", t, strings.Join(sets, ", "), id)
+			}
+		}
+		return
+	}
 	switch rc.Kind {
 	case "del":
 		if td.Old.ContentKeyed() && !td.Old.WithoutRowid {

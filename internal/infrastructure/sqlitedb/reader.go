@@ -130,9 +130,10 @@ func readTable(conn *sql.DB, name, createSQL string, keys *domain.KeyResolver) (
 	if info.UniqueIndexes, err = uniqueIndexes(conn, name); err != nil {
 		return nil, err
 	}
-	meta := &domain.TableMeta{Name: name, SQL: createSQL, Columns: info.Columns,
-		WithoutRowid: withoutRowidRe.MatchString(createSQL)}
+	info.WithoutRowid = withoutRowidRe.MatchString(createSQL)
+	meta := &domain.TableMeta{Name: name, SQL: createSQL, Columns: info.Columns, WithoutRowid: info.WithoutRowid}
 	meta.Key, meta.KeySource = keys.Resolve(info)
+	meta.RowidKey = meta.KeySource == "rowid"
 	if meta.ForeignKeys, err = foreignKeys(conn, name); err != nil {
 		return nil, err
 	}

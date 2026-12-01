@@ -34,8 +34,11 @@ func TestKeyResolverChain(t *testing.T) {
 	if k, src := r.Resolve(TableInfo{Name: "Account_Image", Columns: noPK, UniqueIndexes: [][]string{{"account_id"}}}); src != "unique" || k[0] != "account_id" {
 		t.Fatalf("unique: %v %s", k, src)
 	}
-	if k, src := r.Resolve(TableInfo{Name: "Info", Columns: []Column{{Name: "name"}}}); src != "content" || k != nil {
-		t.Fatalf("content: %v %s", k, src)
+	if k, src := r.Resolve(TableInfo{Name: "Info", Columns: []Column{{Name: "name"}}}); src != "rowid" || k != nil {
+		t.Fatalf("rowid: %v %s", k, src)
+	}
+	if _, src := r.Resolve(TableInfo{Name: "W", Columns: []Column{{Name: "name"}}, WithoutRowid: true}); src != "content" {
+		t.Fatalf("content: %s", src)
 	}
 	s := NewSettings("x.db", "")
 	s.KeyOverrides = map[string][]string{"bill": {"Id"}}

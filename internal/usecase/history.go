@@ -197,7 +197,7 @@ func (h *HistoryService) Tables(rev string) ([]TableInfo, error) {
 	out := []TableInfo{}
 	for _, n := range s.TableNames() {
 		t := s.Tables[n]
-		out = append(out, TableInfo{Name: n, Rows: len(t.Entries), Key: t.Meta.Key, KeySource: t.Meta.KeySource, Columns: t.Meta.Columns, SQL: t.Meta.SQL})
+		out = append(out, TableInfo{Name: n, Rows: len(t.Entries), Key: t.Meta.KeyCols(), KeySource: t.Meta.KeySource, Columns: t.Meta.Columns, SQL: t.Meta.SQL})
 	}
 	return out, nil
 }

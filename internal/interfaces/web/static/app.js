@@ -97,6 +97,27 @@ function jsonFieldTable(fields, two, id) {
       <input class="jf-filter" data-for="${id}" placeholder="🔍 lọc tên trường" style="width:180px"></div>
     <div class="gridwrap" style="max-height:420px"><table class="g jft ${two && changed ? 'only' : ''}" id="${id}"><thead><tr><th></th><th>Trường trong JSON</th>${two ? '<th>Trước</th><th>Sau</th>' : '<th>Giá trị</th>'}</tr></thead><tbody>${rowsHTML}</tbody></table></div>`;
 }
+// Bảng tóm tắt: mỗi thay đổi một dòng; nhánh thêm/xoá nguyên khối ghi số trường con.
+function jsonSummary(changes, fields) {
+  const count = (path) => fields.filter((f) => f.path === path || f.path.startsWith(path + '.') || f.path.startsWith(path + '[')).length;
+  const val = (raw, op) => {
+    if (raw === undefined) return '<span class="null">(không có)</span>';
+    const t = raw.trim();
+    if ((t.startsWith('{') || t.startsWith('[')) && t.length > 2) {
+      const n = count(changes.path);
+      return `<details><summary>${op === 'add' ? '＋ nhánh mới' : '− nhánh bị bỏ'} · ${n} trường</summary><pre class="json" style="max-height:260px">${esc(prettyJSON(t))}</pre></details>`;
+    }
+    return fmtLit(raw, 200);
+  };
+  return `<div class="gridwrap" style="max-height:420px"><table class="g jft"><thead><tr><th></th><th>Trường trong JSON</th><th>Trước</th><th>Sau</th></tr></thead><tbody>` +
+    changes.map((c) => {
+      changes.path = c.path;
+      const cls = { mod: 'chg', add: 'add', del: 'del' }[c.op];
+      return `<tr class="jf ${cls}"><td class="mk">${{ mod: '~', add: '+', del: '−' }[c.op]}</td><td class="jpath mono">${esc(c.path)}</td>
+        <td>${c.op === 'add' ? '<span class="null">(không có)</span>' : val(c.old, 'del')}</td><td>${c.op === 'del' ? '<span class="null">(không có)</span>' : val(c.new, 'add')}</td></tr>`;
+    }).join('') + '</tbody></table></div>';
+}
+
 function bindJSONTables(root) {
   $$('.jf-only', root).forEach((cb) => cb.onchange = () => $('#' + cb.dataset.for, root).classList.toggle('only', cb.checked));
   $$('.jf-filter', root).forEach((inp) => inp.oninput = () => {
@@ -295,7 +316,12 @@ async function showRow(page, r, fetchRow) {
   jsonCols.forEach((c, i) => {
     const two = r.kind === 'mod';
     h += `<div class="card" id="jcol-${esc(c.col)}"><h4>{ } ${esc(c.col)}${c.changed ? ' — thay đổi bên trong JSON' : ''}</h4>`;
-    h += c.fields ? jsonFieldTable(c.fields, two, 'jft' + i) : jsonChanges(c.json);
+    if (two && c.json && c.json.length && c.fields) {
+      h += `<div class="mu" style="margin-bottom:6px">Tóm tắt: ${c.json.length} thay đổi (nhánh thêm/xoá nguyên khối được gói lại)</div>` + jsonSummary(c.json, c.fields);
+      h += `<details style="margin-top:10px"><summary><b>Chi tiết từng trường</b> <span class="mu">(${c.fields.filter((f) => f.op !== 'same').length} trường đổi / ${c.fields.length})</span></summary><div style="margin-top:6px">${jsonFieldTable(c.fields, two, 'jft' + i)}</div></details>`;
+    } else {
+      h += c.fields ? jsonFieldTable(c.fields, two, 'jft' + i) : jsonChanges(c.json);
+    }
     h += `<details style="margin-top:8px"><summary class="mu">Xem JSON gốc</summary><div class="two" style="margin-top:6px">`;
     if (showOld && c.old) h += `<div><div class="mu">Trước</div><pre class="json">${esc(prettyJSON(c.old.v))}</pre></div>`;
     if (showNew && c.new) h += `<div><div class="mu">${r.kind === 'same' ? 'Giá trị' : 'Sau'}</div><pre class="json">${esc(prettyJSON(c.new.v))}</pre></div>`;
@@ -898,11 +924,11 @@ routes.settings = async () => {
   const [s, tables] = await Promise.all([api.get('/api/settings'), api.get('/api/tables', { rev: 'HEAD' })]);
   const v = $('#view');
   const ko = s.key_overrides || {}, ic = s.ignore_columns || {}, it = new Set((s.ignore_tables || []).map((x) => x.toLowerCase()));
-  const srcLabel = { pk: 'PRIMARY KEY', unique: 'UNIQUE NOT NULL', content: 'Không có khoá → so theo nội dung', config: 'Tự chỉnh' };
+  const srcLabel = { pk: 'PRIMARY KEY', unique: 'UNIQUE NOT NULL', rowid: 'Không khai báo khoá → dùng rowid', content: 'Không có khoá → so theo nội dung', config: 'Tự chỉnh' };
   v.innerHTML = `<div class="content"><h2>Cài đặt</h2><div class="sub">Repo: <code>${esc(state.repo.dir)}</code> · DB: <code>${esc(s.database)}</code></div>
     <div class="card"><h4>Chung</h4><div class="kv"><label>Tên người dùng</label><input id="s-author" value="${esc(s.author)}">
       <label>Số bản sao lưu giữ lại</label><input id="s-keep" type="number" min="1" value="${s.backup_keep || 20}" style="width:100px"></div></div>
-    <div class="card"><h4>Khoá nhận diện dòng &amp; bỏ qua</h4><div class="mu" style="margin-bottom:8px">dbgit tự chọn khoá (PRIMARY KEY → UNIQUE NOT NULL → theo nội dung). Nhập tên cột (cách nhau dấu phẩy) để chỉnh; để trống = tự động; nhập <code>-</code> = so theo nội dung.</div>
+    <div class="card"><h4>Khoá nhận diện dòng &amp; bỏ qua</h4><div class="mu" style="margin-bottom:8px">dbgit tự chọn khoá (PRIMARY KEY → UNIQUE NOT NULL → theo nội dung). Nhập tên cột (cách nhau dấu phẩy) để chỉnh; để trống = tự động; <code>rowid</code> = theo rowid; <code>-</code> = so theo nội dung.</div>
     <table class="g"><tr><th>Bảng</th><th>Khoá đang dùng</th><th>Nguồn</th><th>Chỉnh khoá</th><th>Theo dõi</th><th>Cột bỏ qua khi so sánh</th></tr>
     ${tables.map((t) => `<tr data-t="${esc(t.name)}"><td><b>${esc(t.name)}</b></td><td><code>${esc((t.key || []).join(', ') || '(toàn bộ dòng)')}</code></td>
       <td class="${t.key_source === 'content' ? 'm' : 'mu'}">${esc(srcLabel[t.key_source] || t.key_source)}</td>
