@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>dbgit — UI mockup</title>
+<style>
+:root{
+  --bg:#0f1115;--panel:#161a21;--panel2:#1c2129;--line:#2a313c;--text:#e6e9ef;--mute:#8b94a3;
+  --accent:#4f8cff;--add:#2ea043;--addbg:rgba(46,160,67,.14);--del:#f85149;--delbg:rgba(248,81,73,.14);
+  --mod:#d29922;--modbg:rgba(210,153,34,.16);--conf:#bc4cff;--confbg:rgba(188,76,255,.14);
+}
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.45 "Inter","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+code,.mono{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:12px}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.ok{background:var(--add);border-color:var(--add);color:#fff}
+button:hover{filter:brightness(1.15)}
+input,textarea,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+/* top bar */
+.top{height:46px;display:flex;align-items:center;gap:14px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.logo{font-weight:700;letter-spacing:.3px}.logo span{color:var(--accent)}
+.pill{display:flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+.pill small{color:var(--mute)}
+.top .sp{flex:1}
+/* layout */
+.main{flex:1;display:flex;min-height:0}
+.nav{width:190px;background:var(--panel);border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:6px;color:var(--mute);text-decoration:none;cursor:pointer}
+.nav a.on,.nav a:hover{background:var(--panel2);color:var(--text)}
+.nav .badge{margin-left:auto;background:var(--mod);color:#000;border-radius:9px;padding:0 7px;font-size:11px;font-weight:600}
+.nav h6{margin:14px 10px 4px;color:var(--mute);font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;font-weight:600}
+.screen{display:none;flex:1;min-width:0;min-height:0}
+.screen.on{display:flex}
+.col{display:flex;flex-direction:column;min-height:0}
+.list{width:280px;border-right:1px solid var(--line);background:var(--panel);overflow:auto}
+.list .hd{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;color:var(--mute);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px}
+.item{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid #1d222a;cursor:pointer}
+.item.on{background:#1f2836;box-shadow:inset 3px 0 0 var(--accent)}
+.item .n{margin-left:auto;display:flex;gap:6px;font-size:11.5px}
+.a{color:var(--add)}.d{color:var(--del)}.m{color:var(--mod)}.c{color:var(--conf)}.mu{color:var(--mute)}
+.sq{width:16px;height:16px;border-radius:4px;display:inline-grid;place-items:center;font-size:10px;font-weight:700;color:#000}
+.sq.M{background:var(--mod)}.sq.A{background:var(--add)}.sq.D{background:var(--del)}.sq.S{background:var(--accent)}.sq.C{background:var(--conf)}
+.content{flex:1;overflow:auto;padding:16px 20px;min-width:0}
+h2{margin:0 0 4px;font-size:17px}
+.sub{color:var(--mute);margin-bottom:14px}
+.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg span{padding:4px 10px;cursor:pointer;color:var(--mute)}.seg span.on{background:var(--panel2);color:var(--text)}
+/* grid diff */
+table.g{border-collapse:collapse;width:100%;background:var(--panel)}
+.g th,.g td{border:1px solid var(--line);padding:4px 8px;text-align:left;white-space:nowrap}
+.g th{background:var(--panel2);color:var(--mute);font-weight:600;position:sticky;top:0}
+.g td.k{color:var(--mute);font-family:monospace}
+.g tr.add td{background:var(--addbg)}.g tr.del td{background:var(--delbg);text-decoration:line-through;text-decoration-color:rgba(248,81,73,.6)}
+.g td.chg{background:var(--modbg)}
+.g td.chg .old{color:var(--del);text-decoration:line-through;margin-right:6px}
+.g td.chg .new{color:var(--add)}
+.g td.mk{width:22px;text-align:center;font-weight:700}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
+.card h4{margin:0 0 10px;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+.stat b{font-size:22px;display:block}.stat span{color:var(--mute);font-size:12px}
+/* commit box */
+.commitbox{border-top:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:6px;background:var(--panel)}
+/* history */
+.log{width:100%;border-collapse:collapse}
+.log td{padding:7px 8px;border-bottom:1px solid #1d222a;vertical-align:middle}
+.log tr.on td{background:#1f2836}
+.ref{font-size:11px;border-radius:4px;padding:1px 6px;margin-right:4px;border:1px solid}
+.ref.b{color:var(--accent);border-color:var(--accent)}.ref.h{color:#000;background:var(--add);border-color:var(--add)}.ref.t{color:var(--mod);border-color:var(--mod)}
+.graph{width:70px}
+/* schema diff */
+pre.sd{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto}
+pre.sd .p{background:var(--addbg);color:#7ee787;display:block}pre.sd .x{background:var(--delbg);color:#ffa198;display:block}
+/* merge */
+.mg{display:grid;grid-template-columns:150px 1fr 1fr 1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:12px}
+.mg>div{padding:7px 10px;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+.mg .h{background:var(--panel2);color:var(--mute);font-weight:600;font-size:12px}
+.mg .pick{cursor:pointer}.mg .pick.sel{outline:2px solid var(--accent);outline-offset:-2px;background:#1f2836}
+.mg .conf{background:var(--confbg)}
+.legend{display:flex;gap:14px;color:var(--mute);font-size:12px;margin-bottom:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.banner{background:var(--confbg);border:1px solid var(--conf);border-radius:8px;padding:10px 12px;margin-bottom:14px;display:flex;align-items:center;gap:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:26px;text-align:center;color:var(--mute)}
+.drop b{color:var(--text);display:block;margin-bottom:4px}
+.note{position:fixed;right:14px;bottom:14px;background:#262c36;border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--mute);font-size:12px;max-width:360px}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="logo">db<span>git</span></div>
+  <div class="pill">📁 <span>Nail_Data.db</span> <small>C:\POS\data</small></div>
+  <div class="pill">⎇ <b>main</b> <small>▾</small></div>
+  <div class="pill"><small>HEAD</small> <code>a3f9c21</code></div>
+  <div class="sp"></div>
+  <button>⟳ Rescan</button>
+  <button>⇣ Snapshot từ file khác…</button>
+  <button class="primary">✓ Commit</button>
+</div>
+
+<div class="main">
+  <nav class="nav">
+    <a data-s="status" class="on">◉ Changes <span class="badge">43</span></a>
+    <a data-s="history">🕘 History</a>
+    <a data-s="commit">⎔ Commit detail</a>
+    <a data-s="branches">⎇ Branches</a>
+    <a data-s="merge">⤨ Merge <span class="badge" style="background:var(--conf)">3</span></a>
+    <a data-s="compare">⇄ Compare 2 files</a>
+    <h6>Bảng (30)</h6>
+    <a data-s="browse">▦ Browse data</a>
+    <a data-s="settings">⚙ Settings</a>
+  </nav>
+
+  <!-- ============ 1. CHANGES / STATUS ============ -->
+  <section class="screen on" id="status">
+    <div class="list col">
+      <div class="hd">Bảng thay đổi <span style="margin-left:auto">so với HEAD</span></div>
+      <div style="flex:1;overflow:auto">
+        <div class="item on"><span class="sq M">M</span>Bill<span class="n"><span class="a">+12</span><span class="m">~3</span><span class="d">-1</span></span></div>
+        <div class="item"><span class="sq M">M</span>Turn<span class="n"><span class="a">+18</span><span class="m">~5</span></span></div>
+        <div class="item"><span class="sq M">M</span>Card_Receipt<span class="n"><span class="a">+9</span></span></div>
+        <div class="item"><span class="sq M">M</span>Customer<span class="n"><span class="a">+2</span><span class="m">~1</span></span></div>
+        <div class="item"><span class="sq S">S</span>Account<span class="n"><span class="m">schema</span><span class="m">~1</span></span></div>
+        <div class="item"><span class="sq M">M</span>Appointment<span class="n"><span class="d">-2</span></span></div>
+        <div class="item"><span class="sq A">A</span>Loyalty_Tier<span class="n"><span class="a">new table</span></span></div>
+        <div class="item" style="color:var(--mute)">24 bảng không đổi…</div>
+      </div>
+      <div class="commitbox">
+        <input placeholder="Commit message (bắt buộc)" value="Chốt sổ ngày 30/11">
+        <textarea rows="2" placeholder="Mô tả thêm…">Backup sau khi đóng ca tối.</textarea>
+        <label class="mu"><input type="checkbox" checked> Bao gồm tất cả bảng</label>
+        <button class="primary">Commit 43 thay đổi lên main</button>
+      </div>
+    </div>
+    <div class="content">
+      <h2>Bill <span class="mu" style="font-size:12px;font-weight:400">key: <code>table_id</code> · 3 188 → 3 199 dòng</span></h2>
+      <div class="sub">Working copy so với <code>a3f9c21</code> “Chốt sổ ngày 29/11”</div>
+      <div class="toolbar">
+        <div class="seg"><span class="on">Rows</span><span>Schema</span><span>SQL patch</span></div>
+        <div class="seg"><span class="on">Tất cả</span><span>+ Thêm</span><span>~ Sửa</span><span>− Xoá</span></div>
+        <label class="mu"><input type="checkbox" checked> Chỉ hiện cột đã đổi</label>
+        <input placeholder="🔍 Lọc: Day = '11/30/2026'" style="flex:1;min-width:180px">
+        <button>Discard bảng này</button>
+      </div>
+      <table class="g">
+        <tr><th></th><th>table_id</th><th>Id</th><th>Service</th><th>Tip</th><th>Cash</th><th>Card</th><th>Discount</th><th>Note</th><th>Hour</th></tr>
+        <tr><td class="mk m">~</td><td class="k">3186</td><td>1042</td><td class="chg"><span class="old">45.00</span><span class="new">55.00</span></td><td>8.00</td><td class="chg"><span class="old">53.00</span><span class="new">0.00</span></td><td class="chg"><span class="old">0.00</span><span class="new">63.00</span></td><td>0</td><td></td><td>11:40 AM</td></tr>
+        <tr><td class="mk m">~</td><td class="k">3187</td><td>1043</td><td>35.00</td><td class="chg"><span class="old">5.00</span><span class="new">7.00</span></td><td>40.00</td><td>0.00</td><td>0</td><td></td><td>11:48 AM</td></tr>
+        <tr><td class="mk m">~</td><td class="k">3188</td><td>1044</td><td>60.00</td><td>10.00</td><td>0.00</td><td>70.00</td><td class="chg"><span class="old">0</span><span class="new">5</span></td><td class="chg"><span class="old">∅</span><span class="new">khách quen</span></td><td>12:05 PM</td></tr>
+        <tr class="del"><td class="mk d">−</td><td class="k">3150</td><td>1008</td><td>25.00</td><td>0.00</td><td>25.00</td><td>0.00</td><td>0</td><td>void</td><td>09:12 AM</td></tr>
+        <tr class="add"><td class="mk a">+</td><td class="k">3189</td><td>1045</td><td>40.00</td><td>6.00</td><td>46.00</td><td>0.00</td><td>0</td><td></td><td>12:30 PM</td></tr>
+        <tr class="add"><td class="mk a">+</td><td class="k">3190</td><td>1046</td><td>75.00</td><td>15.00</td><td>0.00</td><td>90.00</td><td>0</td><td></td><td>01:02 PM</td></tr>
+        <tr class="add"><td class="mk a">+</td><td class="k">3191</td><td>1047</td><td>30.00</td><td>5.00</td><td>35.00</td><td>0.00</td><td>0</td><td></td><td>01:15 PM</td></tr>
+        <tr><td colspan="10" class="mu" style="text-align:center">… 9 dòng thêm nữa · <a style="color:var(--accent)">tải thêm</a></td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 2. HISTORY ============ -->
+  <section class="screen" id="history">
+    <div class="content">
+      <h2>History</h2>
+      <div class="toolbar">
+        <div class="seg"><span class="on">Tất cả branch</span><span>main</span><span>station-2</span></div>
+        <input placeholder="🔍 Tìm message / bảng / tác giả" style="width:260px">
+        <select><option>Bảng: tất cả</option><option>Bill</option><option>Turn</option></select>
+        <div class="sp" style="flex:1"></div>
+        <button>So sánh 2 commit đã chọn</button>
+      </div>
+      <table class="log card" style="padding:0">
+        <tr class="on"><td class="graph"><svg width="60" height="20"><circle cx="10" cy="10" r="5" fill="#4f8cff"/><line x1="10" y1="15" x2="10" y2="30" stroke="#4f8cff" stroke-width="2"/></svg></td>
+          <td><span class="ref h">HEAD → main</span> Chốt sổ ngày 29/11</td><td class="mu"><span class="a">+31</span> <span class="m">~6</span> · 5 bảng</td><td class="mu">Ryan</td><td class="mu mono">a3f9c21</td><td class="mu">29/11 22:14</td></tr>
+        <tr><td class="graph"><svg width="60" height="20"><line x1="10" y1="-10" x2="10" y2="30" stroke="#4f8cff" stroke-width="2"/><circle cx="10" cy="10" r="5" fill="#bc4cff"/><path d="M30 -10 C30 5 15 8 12 10" stroke="#2ea043" fill="none" stroke-width="2"/></svg></td>
+          <td>Merge branch 'station-2' into main</td><td class="mu"><span class="a">+102</span> · 7 bảng</td><td class="mu">Ryan</td><td class="mu mono">77be014</td><td class="mu">29/11 18:02</td></tr>
+        <tr><td class="graph"><svg width="60" height="20"><line x1="10" y1="-10" x2="10" y2="30" stroke="#4f8cff" stroke-width="2"/><line x1="30" y1="-10" x2="30" y2="30" stroke="#2ea043" stroke-width="2"/><circle cx="30" cy="10" r="5" fill="#2ea043"/></svg></td>
+          <td><span class="ref b">station-2</span> Import từ máy quầy 2</td><td class="mu"><span class="a">+88</span> · 4 bảng</td><td class="mu">Ryan</td><td class="mu mono">5c01d9e</td><td class="mu">29/11 17:40</td></tr>
+        <tr><td class="graph"><svg width="60" height="20"><line x1="10" y1="-10" x2="10" y2="30" stroke="#4f8cff" stroke-width="2"/><line x1="30" y1="-10" x2="30" y2="10" stroke="#2ea043" stroke-width="2"/><path d="M30 10 C30 18 12 18 10 30" stroke="#2ea043" fill="none" stroke-width="2"/><circle cx="10" cy="10" r="5" fill="#4f8cff"/></svg></td>
+          <td>Sửa % hoa hồng thợ (Account)</td><td class="mu"><span class="m">~4</span> · 1 bảng</td><td class="mu">Ryan</td><td class="mu mono">e12a7f3</td><td class="mu">29/11 10:05</td></tr>
+        <tr><td class="graph"><svg width="60" height="20"><line x1="10" y1="-10" x2="10" y2="10" stroke="#4f8cff" stroke-width="2"/><circle cx="10" cy="10" r="5" fill="#4f8cff"/></svg></td>
+          <td><span class="ref t">tag: before-update-v5</span> Initial snapshot</td><td class="mu">30 bảng · 26 410 dòng</td><td class="mu">Ryan</td><td class="mu mono">0d4419b</td><td class="mu">28/11 08:00</td></tr>
+      </table>
+      <div class="card"><h4>Thao tác trên commit <code>a3f9c21</code></h4>
+        <div class="toolbar" style="margin:0"><button>Xem chi tiết</button><button>Checkout (khôi phục DB về đây)</button><button>Tạo branch từ đây</button><button>Revert</button><button>Tag</button><button>Xuất .db</button><button>Xuất SQL patch</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 3. COMMIT DETAIL ============ -->
+  <section class="screen" id="commit">
+    <div class="list col">
+      <div class="hd">Commit a3f9c21</div>
+      <div style="padding:12px;border-bottom:1px solid var(--line)">
+        <b>Chốt sổ ngày 29/11</b><div class="mu" style="margin-top:4px">Ryan · 29/11/2026 22:14<br>parent <code>77be014</code></div>
+      </div>
+      <div class="item on"><span class="sq M">M</span>Bill<span class="n"><span class="a">+12</span><span class="m">~2</span></span></div>
+      <div class="item"><span class="sq M">M</span>Turn<span class="n"><span class="a">+15</span><span class="m">~4</span></span></div>
+      <div class="item"><span class="sq M">M</span>Card_Receipt<span class="n"><span class="a">+4</span></span></div>
+      <div class="item"><span class="sq M">M</span>Shop_Total<span class="n"><span class="a">+1</span></span></div>
+      <div class="item"><span class="sq M">M</span>Employee_Total<span class="n"><span class="a">+8</span></span></div>
+    </div>
+    <div class="content">
+      <div class="stats">
+        <div class="stat"><b class="a">+40</b><span>dòng thêm</span></div>
+        <div class="stat"><b class="m">~6</b><span>dòng sửa</span></div>
+        <div class="stat"><b class="d">−0</b><span>dòng xoá</span></div>
+        <div class="stat"><b>5 / 30</b><span>bảng thay đổi</span></div>
+      </div>
+      <div class="card"><h4>Bill · Hiển thị dạng record (1 dòng)</h4>
+        <table class="g">
+          <tr><th>Cột</th><th>Trước (77be014)</th><th>Sau (a3f9c21)</th></tr>
+          <tr><td class="k">table_id</td><td>3170</td><td>3170</td></tr>
+          <tr><td class="k">Service</td><td class="chg"><span class="old">45.00</span></td><td class="chg"><span class="new">55.00</span></td></tr>
+          <tr><td class="k">Card</td><td class="chg"><span class="old">0.00</span></td><td class="chg"><span class="new">63.00</span></td></tr>
+          <tr><td class="k">Hour</td><td>11:40 AM</td><td>11:40 AM</td></tr>
+        </table>
+      </div>
+      <div class="card"><h4>Liên kết (theo cột *_id)</h4>
+        <div class="mu">Bill 3170 ← Turn #4451, #4452 (Bill_Id) · Card_Receipt <code>txn_…9a2</code> (bill_id) · Promotion_Redeem #3040</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 4. BRANCHES ============ -->
+  <section class="screen" id="branches">
+    <div class="content">
+      <h2>Branches</h2>
+      <div class="sub">Mỗi branch = một dòng lịch sử riêng (vd. mỗi máy POS / mỗi chi nhánh / thử nghiệm)</div>
+      <div class="toolbar"><input placeholder="Tên branch mới" value="test-promo"><select><option>từ: main (a3f9c21)</option></select><button class="primary">+ Tạo branch</button></div>
+      <table class="g">
+        <tr><th>Branch</th><th>Commit cuối</th><th>So với main</th><th>Cập nhật</th><th></th></tr>
+        <tr><td><span class="ref h">main</span> (đang dùng)</td><td>Chốt sổ ngày 29/11</td><td class="mu">—</td><td class="mu">29/11 22:14</td><td><button disabled>Checkout</button></td></tr>
+        <tr><td><span class="ref b">station-2</span></td><td>Import từ máy quầy 2</td><td><span class="a">↑2 ahead</span> <span class="mu">↓1 behind</span></td><td class="mu">29/11 17:40</td><td><button>Checkout</button> <button>Merge vào main</button> <button>Xoá</button></td></tr>
+        <tr><td><span class="ref b">experiment-tax</span></td><td>Thử surcharge 3%</td><td><span class="a">↑1</span> <span class="mu">↓4</span></td><td class="mu">27/11 15:22</td><td><button>Checkout</button> <button>Merge vào main</button> <button>Xoá</button></td></tr>
+      </table>
+      <div class="card" style="margin-top:14px"><h4>⚠ Checkout sẽ ghi đè file DB</h4><div class="mu">Trước khi checkout/merge, dbgit tự tạo bản sao an toàn <code>.dbgit/backup/Nail_Data.2026-11-30T22-14.db</code> và từ chối nếu còn thay đổi chưa commit (trừ khi chọn “Stash”). Nên đóng phần mềm POS khi checkout.</div></div>
+    </div>
+  </section>
+
+  <!-- ============ 5. MERGE ============ -->
+  <section class="screen" id="merge">
+    <div class="list col">
+      <div class="hd">Merge station-2 → main</div>
+      <div class="item"><span class="sq A">✓</span>Card_Receipt<span class="n"><span class="a">auto +9</span></span></div>
+      <div class="item"><span class="sq A">✓</span>Turn<span class="n"><span class="a">auto +18</span></span></div>
+      <div class="item on"><span class="sq C">!</span>Bill<span class="n"><span class="c">2 conflict</span></span></div>
+      <div class="item"><span class="sq C">!</span>Customer<span class="n"><span class="c">1 conflict</span></span></div>
+      <div class="item"><span class="sq A">✓</span>Shop_Total<span class="n"><span class="a">auto ~1</span></span></div>
+      <div class="commitbox">
+        <div class="mu">Đã giải quyết 0/3 conflict</div>
+        <button>Huỷ merge</button>
+        <button class="ok" disabled style="opacity:.5">Hoàn tất merge & commit</button>
+      </div>
+    </div>
+    <div class="content">
+      <div class="banner">⚠ <div><b>3 conflict</b> — cùng một ô bị sửa khác nhau ở cả 2 branch. Các thay đổi không đụng nhau (+27 dòng, ~1) đã được tự động gộp.</div></div>
+      <div class="toolbar"><b>Bill</b><span class="mu">key <code>table_id</code></span><div style="flex:1"></div><button>Lấy hết “Ours” (main)</button><button>Lấy hết “Theirs” (station-2)</button></div>
+      <div class="legend"><span><i style="background:var(--panel2)"></i>Base = tổ tiên chung 0d4419b</span><span><i style="background:var(--confbg)"></i>Conflict</span><span><i style="outline:2px solid var(--accent)"></i>Giá trị được chọn</span></div>
+
+      <div class="mg">
+        <div class="h">table_id 3186 · cột</div><div class="h">Base</div><div class="h">Ours (main)</div><div class="h">Theirs (station-2)</div><div class="h">Kết quả</div>
+        <div class="mono">Service</div><div>45.00</div><div class="pick conf">55.00</div><div class="pick conf sel">50.00</div><div><input value="50.00" style="width:100%"></div>
+        <div class="mono">Tip</div><div>8.00</div><div>8.00</div><div>8.00</div><div class="mu">8.00 (không đổi)</div>
+        <div class="mono">Card</div><div>0.00</div><div class="pick" style="background:var(--modbg)">63.00</div><div>0.00</div><div class="a">63.00 (auto: chỉ ours đổi)</div>
+      </div>
+
+      <div class="mg">
+        <div class="h">table_id 3150</div><div class="h">Base</div><div class="h">Ours (main)</div><div class="h">Theirs (station-2)</div><div class="h">Kết quả</div>
+        <div class="mono">(cả dòng)</div><div>Service 25.00 · Note ∅</div><div class="pick conf d">✕ đã xoá</div><div class="pick conf">Note = “void”</div><div class="mu">— chưa chọn —</div>
+      </div>
+
+      <div class="card"><h4>Customer · conflict trùng khoá</h4>
+        <div class="mu" style="margin-bottom:8px">Cả 2 branch đều thêm dòng <code>id = 1823</code> nhưng nội dung khác nhau (2 máy tự tăng id độc lập).</div>
+        <table class="g">
+          <tr><th>Phiên bản</th><th>id</th><th>name</th><th>phone</th><th></th></tr>
+          <tr><td>Ours</td><td class="k">1823</td><td>Lan Nguyen</td><td>(555) 010-2231</td><td><button>Giữ</button></td></tr>
+          <tr><td>Theirs</td><td class="k">1823</td><td>Mai Tran</td><td>(555) 010-8890</td><td><button>Giữ</button></td></tr>
+        </table>
+        <div class="toolbar" style="margin:10px 0 0"><button class="primary">Giữ cả hai (đổi Theirs → id 1824)</button><span class="mu">⚠ id cũ được tham chiếu ở 0 bảng khác</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 6. COMPARE 2 FILES ============ -->
+  <section class="screen" id="compare">
+    <div class="content">
+      <h2>So sánh nhanh 2 file .db</h2>
+      <div class="sub">Không cần repo — kéo thả 2 bản backup bất kỳ để xem khác nhau</div>
+      <div class="two" style="margin-bottom:14px">
+        <div class="drop"><b>📄 Nail_Data_2026-11-28.db</b>18.0 MB · 30 bảng · 26 410 dòng</div>
+        <div class="drop"><b>📄 Nail_Data_2026-11-30.db</b>18.1 MB · 31 bảng · 26 553 dòng</div>
+      </div>
+      <div class="toolbar"><button class="primary">⇄ So sánh</button><button>Import vào repo như 1 commit</button><button>Xuất báo cáo HTML</button></div>
+      <table class="g">
+        <tr><th>Bảng</th><th>Trạng thái</th><th>+ Thêm</th><th>~ Sửa</th><th>− Xoá</th><th>Schema</th></tr>
+        <tr><td>Bill</td><td class="m">Đã đổi</td><td class="a">23</td><td class="m">5</td><td class="d">1</td><td class="mu">—</td></tr>
+        <tr><td>Turn</td><td class="m">Đã đổi</td><td class="a">33</td><td class="m">9</td><td class="mu">0</td><td class="mu">—</td></tr>
+        <tr><td>Account</td><td class="m">Đã đổi</td><td class="mu">0</td><td class="m">4</td><td class="mu">0</td><td class="m">+1 cột <code>commission_mode</code></td></tr>
+        <tr><td>Loyalty_Tier</td><td class="a">Bảng mới</td><td class="a">3</td><td class="mu">—</td><td class="mu">—</td><td class="a">CREATE TABLE</td></tr>
+        <tr><td class="mu">26 bảng khác</td><td class="mu">Giống nhau</td><td colspan="4"></td></tr>
+      </table>
+      <div class="card" style="margin-top:14px"><h4>Schema diff · Account</h4>
+<pre class="sd">CREATE TABLE "Account" (
+  `Id` INTEGER NOT NULL UNIQUE,
+  `FirstName` TEXT NOT NULL DEFAULT "",
+  ...
+  `payment_option` TEXT<span class="x">)</span><span class="p">  , `commission_mode` TEXT DEFAULT 'percent'
+)</span></pre></div>
+    </div>
+  </section>
+
+  <!-- ============ 7. BROWSE ============ -->
+  <section class="screen" id="browse">
+    <div class="list col">
+      <div class="hd">Bảng · tại <code>HEAD</code></div>
+      <div class="item">Account<span class="n mu">21</span></div><div class="item">Appointment<span class="n mu">1 075</span></div>
+      <div class="item on">Bill<span class="n mu">3 188</span></div><div class="item">Card_Receipt<span class="n mu">2 755</span></div>
+      <div class="item">Customer<span class="n mu">1 822</span></div><div class="item">Turn<span class="n mu">4 464</span></div>
+      <div class="item mu">… 24 bảng khác</div>
+    </div>
+    <div class="content">
+      <div class="toolbar"><select><option>Xem tại: HEAD (a3f9c21)</option><option>Working copy</option><option>station-2</option></select><input placeholder="WHERE …" style="flex:1"><button>Blame dòng đã chọn</button></div>
+      <table class="g">
+        <tr><th>table_id</th><th>Id</th><th>Service</th><th>Tip</th><th>Cash</th><th>Card</th><th>Hour</th><th>Sửa lần cuối</th></tr>
+        <tr><td class="k">3188</td><td>1044</td><td>60.00</td><td>10.00</td><td>0.00</td><td>70.00</td><td>12:05 PM</td><td class="mu mono">a3f9c21 · 29/11</td></tr>
+        <tr><td class="k">3187</td><td>1043</td><td>35.00</td><td>5.00</td><td>40.00</td><td>0.00</td><td>11:48 AM</td><td class="mu mono">e12a7f3 · 29/11</td></tr>
+        <tr><td class="k">3186</td><td>1042</td><td>45.00</td><td>8.00</td><td>53.00</td><td>0.00</td><td>11:40 AM</td><td class="mu mono">0d4419b · 28/11</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 8. SETTINGS ============ -->
+  <section class="screen" id="settings">
+    <div class="content">
+      <h2>Settings · khoá & bỏ qua</h2>
+      <div class="sub">dbgit tự đoán khoá cho từng bảng; chỉnh ở đây nếu cần</div>
+      <table class="g">
+        <tr><th>Bảng</th><th>Khoá dùng để so sánh</th><th>Nguồn</th><th>Track</th><th>Cột bỏ qua</th></tr>
+        <tr><td>Bill</td><td><code>table_id</code></td><td class="mu">PRIMARY KEY</td><td>☑</td><td></td></tr>
+        <tr><td>Account_Image</td><td><code>account_id</code></td><td class="mu">UNIQUE NOT NULL</td><td>☑</td><td><code>image</code> (BLOB → so hash)</td></tr>
+        <tr><td>Info</td><td><code>(toàn bộ dòng)</code></td><td class="m">Không có khoá → so theo nội dung</td><td>☑</td><td></td></tr>
+        <tr><td>Service</td><td><code>(toàn bộ dòng)</code></td><td class="m">Không có khoá</td><td>☑</td><td></td></tr>
+        <tr><td>System</td><td><code>Id</code></td><td class="mu">PRIMARY KEY</td><td>☑</td><td><code>Working_Day</code></td></tr>
+        <tr><td>Previous_Message</td><td><code>id</code></td><td class="mu">PRIMARY KEY</td><td>☐</td><td></td></tr>
+      </table>
+      <div class="card" style="margin-top:14px"><h4>Khi ghi vào DB (checkout / merge)</h4>
+        <label><input type="checkbox" checked> Tạm tắt trigger (<code>delete_turn</code>, <code>delete_feedback</code>) để không xoá dây chuyền ngoài ý muốn</label><br>
+        <label><input type="checkbox" checked> Backup file .db trước mỗi lần ghi</label><br>
+        <label><input type="checkbox" checked> Kiểm tra <code>PRAGMA integrity_check</code> sau khi ghi</label>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="note">Mockup tĩnh · dữ liệu minh hoạ · bấm menu trái để xem từng màn hình</div>
+<script>
+document.querySelectorAll('.nav a[data-s]').forEach(a=>a.onclick=()=>{
+  document.querySelectorAll('.nav a').forEach(x=>x.classList.remove('on'));a.classList.add('on');
+  document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===a.dataset.s));
+});
+document.querySelectorAll('.mg').forEach(g=>g.querySelectorAll('.pick.conf').forEach(p=>p.onclick=()=>{
+  const row=[...g.children];const i=row.indexOf(p);const base=i-(i%5);
+  row.slice(base,base+5).forEach(c=>c.classList.remove('sel'));p.classList.add('sel');
+}));
+function go(){if(location.hash){const a=document.querySelector(`.nav a[data-s="${location.hash.slice(1)}"]`);a&&a.click()}}go();addEventListener('hashchange',go);
+</script>
+</body>
+</html>
