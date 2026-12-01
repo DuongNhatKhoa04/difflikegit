@@ -150,7 +150,8 @@ func qBool(r *http.Request, k string) bool {
 
 func rowQuery(r *http.Request) usecase.RowQuery {
 	return usecase.RowQuery{Table: q(r, "table"), Kind: q(r, "kind"), Offset: qInt(r, "offset", 0),
-		Limit: qInt(r, "limit", 100), Filter: q(r, "filter"), Impact: qBool(r, "impact")}
+		Limit: qInt(r, "limit", 100), Filter: q(r, "filter"), Impact: qBool(r, "impact"),
+		Key: q(r, "key"), Fields: qBool(r, "fields")}
 }
 
 func (s *Server) static() http.Handler {

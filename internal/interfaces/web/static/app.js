@@ -64,15 +64,45 @@ function fmtVal(v, n = 80) {
 }
 function rawVal(v) { if (!v) return ''; if (v.t === 'null') return 'NULL'; if (v.t === 'real' && !/[.eEIN]/.test(v.v)) return v.v + '.0'; return v.v ?? ''; }
 function prettyJSON(s) { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } }
+// Giá trị literal JSON → hiển thị ("\"VIP\"" → VIP, giữ nguyên số / true / null).
+function fmtLit(s, n = 60) {
+  if (s === undefined || s === null) return '<span class="null">(không có)</span>';
+  try { const v = JSON.parse(s); if (typeof v === 'string') return v === '' ? '<span class="null">(rỗng)</span>' : esc(short(v, n)); } catch { /* giữ nguyên */ }
+  return `<span class="mono">${esc(short(s, n))}</span>`;
+}
+// Danh sách gọn các trường JSON thay đổi — cùng kiểu với ô thường: trường: cũ → mới.
 function jsonChanges(list, max = 99) {
   if (!list || !list.length) return '<span class="mu">(không đổi nội dung JSON)</span>';
   const out = list.slice(0, max).map((c) => {
-    if (c.op === 'add') return `<span class="jchg add">+ ${esc(c.path)} = ${esc(short(c.new, 60))}</span>`;
-    if (c.op === 'del') return `<span class="jchg del">− ${esc(c.path)} = ${esc(short(c.old, 60))}</span>`;
-    return `<span class="jchg mod">~ ${esc(c.path)}: ${esc(short(c.old, 40))} → ${esc(short(c.new, 40))}</span>`;
+    const tag = c.op === 'add' ? '<span class="ftag a">mới</span>' : c.op === 'del' ? '<span class="ftag d">bỏ</span>' : '';
+    const oldV = c.op === 'add' ? '' : `<span class="old">${fmtLit(c.old, 40)}</span>`;
+    const newV = c.op === 'del' ? '' : `<span class="new">${fmtLit(c.new, 40)}</span>`;
+    return `<span class="jchg"><span class="jpath">${esc(c.path)}</span>: ${tag}${oldV}${c.op === 'mod' ? '→ ' : ''}${newV}</span>`;
   });
-  if (list.length > max) out.push(`<span class="mu">… +${list.length - max} thay đổi</span>`);
+  if (list.length > max) out.push(`<span class="mu">… +${list.length - max} trường</span>`);
   return out.join('');
+}
+// Bảng trường JSON trải phẳng: mỗi trường một dòng như một cột của bảng.
+function jsonFieldTable(fields, two, id) {
+  const changed = fields.filter((f) => f.op !== 'same').length;
+  const rowsHTML = fields.map((f) => {
+    const cls = { mod: 'chg', add: 'add', del: 'del', same: 'same' }[f.op];
+    const mark = { mod: '~', add: '+', del: '−', same: '' }[f.op];
+    return `<tr class="jf ${cls}"><td class="mk">${mark}</td><td class="jpath mono">${esc(f.path)}</td>` +
+      (two ? `<td>${f.op === 'add' ? '<span class="null">(không có)</span>' : fmtLit(f.old, 200)}</td><td>${f.op === 'del' ? '<span class="null">(không có)</span>' : fmtLit(f.new, 200)}</td>`
+        : `<td>${fmtLit(f.op === 'del' ? f.old : f.new, 200)}</td>`) + '</tr>';
+  }).join('');
+  return `<div class="toolbar" style="margin:0 0 6px">${two ? `<span class="mu">${changed} / ${fields.length} trường thay đổi</span>
+      <label class="mu"><input type="checkbox" class="jf-only" data-for="${id}" ${changed ? 'checked' : ''}> Chỉ trường thay đổi</label>` : `<span class="mu">${fields.length} trường</span>`}
+      <input class="jf-filter" data-for="${id}" placeholder="🔍 lọc tên trường" style="width:180px"></div>
+    <div class="gridwrap" style="max-height:420px"><table class="g jft ${two && changed ? 'only' : ''}" id="${id}"><thead><tr><th></th><th>Trường trong JSON</th>${two ? '<th>Trước</th><th>Sau</th>' : '<th>Giá trị</th>'}</tr></thead><tbody>${rowsHTML}</tbody></table></div>`;
+}
+function bindJSONTables(root) {
+  $$('.jf-only', root).forEach((cb) => cb.onchange = () => $('#' + cb.dataset.for, root).classList.toggle('only', cb.checked));
+  $$('.jf-filter', root).forEach((inp) => inp.oninput = () => {
+    const f = inp.value.toLowerCase();
+    $$('#' + inp.dataset.for + ' tr.jf', root).forEach((tr) => { tr.hidden = f && !$('.jpath', tr).textContent.toLowerCase().includes(f); });
+  });
 }
 function impactHTML(list) {
   if (!list || !list.length) return '';
@@ -235,36 +265,46 @@ function pagerHTML(page) {
     <button class="sm" data-pg="next" ${to >= page.total ? 'disabled' : ''}>Sau ›</button></div>`;
 }
 
-function bindGrid(container, page, onPage) {
-  $$('tr[data-i]', container).forEach((tr) => tr.onclick = () => showRow(page, page.rows[+tr.dataset.i]));
+function bindGrid(container, page, onPage, fetchRow) {
+  $$('tr[data-i]', container).forEach((tr) => tr.onclick = () => showRow(page, page.rows[+tr.dataset.i], fetchRow));
   $$('[data-pg]', container).forEach((b) => b.onclick = () => onPage(b.dataset.pg === 'next' ? page.offset + page.rows.length : Math.max(0, page.offset - 100)));
 }
 
-// Drawer chi tiết một dòng: bản ghi trước/sau, JSON diff, ảnh hưởng.
-function showRow(page, r) {
+// Drawer chi tiết một dòng: bản ghi trước/sau, ô JSON trải phẳng thành từng trường, ảnh hưởng.
+async function showRow(page, r, fetchRow) {
+  openDrawer('<div class="loading"><span class="spin"></span> Đang tải…</div>');
+  if (fetchRow) {
+    try { const p = await fetchRow(r.id); if (p.rows && p.rows[0]) r = p.rows[0]; } catch (e) { toast(e.message, 'err'); }
+  }
   const kindLabel = { add: 'Dòng mới', del: 'Dòng bị xoá', mod: 'Dòng bị sửa', same: 'Dữ liệu' }[r.kind];
   let h = `<h2>${esc(page.table)} <span class="mu">[${esc(r.key)}]</span></h2><div class="sub">${kindLabel} · khoá ${esc((page.key || []).join(', ') || 'theo nội dung')}</div>`;
   if (r.impact && r.impact.length) h += `<div class="card"><h4>🔗 Ảnh hưởng tới bảng khác</h4>${impactHTML(r.impact)}</div>`;
   else if (r.kind !== 'same') h += `<div class="card mu">🔗 Không phát hiện bảng nào liên quan tới dòng này.</div>`;
   const showOld = r.kind === 'mod' || r.kind === 'del', showNew = r.kind !== 'del';
   h += `<table class="rec"><tr><th>Cột</th>${showOld ? '<th>Trước</th>' : ''}${showNew ? `<th>${r.kind === 'same' ? 'Giá trị' : 'Sau'}</th>` : ''}</tr>`;
-  const jsonBlocks = [];
+  const jsonCols = [];
   for (const c of r.cells) {
-    const json = c.is_json || isJSONVal(c.new) || isJSONVal(c.old);
-    const cell = (v) => json && v && v.t === 'text' ? `<span class="jtag">JSON</span>${esc(short(v.v, 60))}` : `<span class="mono">${fmtVal(v, 400)}</span>`;
-    h += `<tr class="${c.changed ? 'chg' : ''}"><th>${esc(c.col)}</th>${showOld ? `<td>${cell(c.old)}</td>` : ''}${showNew ? `<td>${cell(c.new)}</td>` : ''}</tr>`;
-    if (json) jsonBlocks.push(c);
+    const isJ = (c.fields && c.fields.length) || c.is_json;
+    const cell = (v) => isJ && v && v.t === 'text' ? `<span class="jtag">JSON</span><a class="jlink" data-col="${esc(c.col)}">xem từng trường ↓</a>` : `<span class="mono">${fmtVal(v, 400)}</span>`;
+    let changedNote = '';
+    if (isJ && c.changed && c.fields) changedNote = ` <span class="m">(${c.fields.filter((f) => f.op !== 'same').length} trường đổi)</span>`;
+    h += `<tr class="${c.changed ? 'chg' : ''}"><th>${esc(c.col)}${changedNote}</th>${showOld ? `<td>${cell(c.old)}</td>` : ''}${showNew ? `<td>${cell(c.new)}</td>` : ''}</tr>`;
+    if (isJ) jsonCols.push(c);
   }
   h += '</table>';
-  for (const c of jsonBlocks) {
-    h += `<div class="card"><h4>{ } ${esc(c.col)}${c.changed ? ' — thay đổi trong JSON' : ''}</h4>`;
-    if (c.changed && c.is_json) h += `<div style="margin-bottom:8px">${jsonChanges(c.json)}</div>`;
-    h += '<div class="two">';
+  jsonCols.forEach((c, i) => {
+    const two = r.kind === 'mod';
+    h += `<div class="card" id="jcol-${esc(c.col)}"><h4>{ } ${esc(c.col)}${c.changed ? ' — thay đổi bên trong JSON' : ''}</h4>`;
+    h += c.fields ? jsonFieldTable(c.fields, two, 'jft' + i) : jsonChanges(c.json);
+    h += `<details style="margin-top:8px"><summary class="mu">Xem JSON gốc</summary><div class="two" style="margin-top:6px">`;
     if (showOld && c.old) h += `<div><div class="mu">Trước</div><pre class="json">${esc(prettyJSON(c.old.v))}</pre></div>`;
     if (showNew && c.new) h += `<div><div class="mu">${r.kind === 'same' ? 'Giá trị' : 'Sau'}</div><pre class="json">${esc(prettyJSON(c.new.v))}</pre></div>`;
-    h += '</div></div>';
-  }
+    h += '</div></details></div>';
+  });
   openDrawer(h);
+  const d = $('#drawer');
+  bindJSONTables(d);
+  $$('.jlink', d).forEach((a) => a.onclick = () => { const t = document.getElementById('jcol-' + a.dataset.col); if (t) t.scrollIntoView({ behavior: 'smooth' }); });
 }
 
 // ============ màn hình: chưa có repo ============
@@ -397,7 +437,9 @@ async function diffTablePane(el, t, src, params = {}) {
     const page = await (src.load ? src.load({ table: t.name, kind: st.kind, offset: st.offset, filter: st.filter })
       : api.get('/api/rows', { from: src.from, to: src.to, table: t.name, kind: st.kind, offset: st.offset, limit: 100, filter: st.filter, impact: 1 }));
     pane.innerHTML = gridHTML(page, { onlyChanged: st.only }) + pagerHTML(page);
-    bindGrid(pane, page, (off) => { st.offset = off; load(); });
+    const fetchRow = (id) => (src.load ? src.load({ table: t.name, kind: 'all', key: id, fields: 1 })
+      : api.get('/api/rows', { from: src.from, to: src.to, table: t.name, key: id, fields: 1, impact: 1 }));
+    bindGrid(pane, page, (off) => { st.offset = off; load(); }, fetchRow);
   };
   $$('[data-k]', segK).forEach((s) => s.onclick = () => { st.kind = s.dataset.k; st.offset = 0; load(); });
   $$('#v-seg [data-v]', el).forEach((s) => s.onclick = () => { st.view = s.dataset.v; load(); });
@@ -666,10 +708,27 @@ function conflictHTML(c) {
       const json = c.ours_json || c.theirs_json;
       if (json) {
         const paths = (c.json_paths || []).map((p) => `<code>${esc(p)}</code>`).join(', ');
-        h += `<div class="two" style="margin-bottom:8px"><div class="card" style="margin:0"><h4>Ours đổi so với base</h4>${jsonChanges(c.ours_json)}</div><div class="card" style="margin:0"><h4>Theirs đổi so với base</h4>${jsonChanges(c.theirs_json)}</div></div>`;
+        if (c.json_fields && c.json_fields.length) {
+          const v3 = (x, base) => x === null || x === undefined ? '<span class="null">(không có)</span>' : fmtLit(x, 80);
+          h += `<div class="gridwrap" style="max-height:320px;margin-bottom:8px"><table class="g jft3"><thead><tr><th>Trường trong JSON</th><th>Base</th><th>Ours</th><th>Theirs</th><th></th></tr></thead><tbody>` +
+            c.json_fields.map((f) => {
+              const oc = f.ours !== f.base, tc = f.theirs !== f.base;
+              return `<tr class="${f.conflict ? 'jconf' : ''}"><td class="mono">${esc(f.path)}</td><td>${v3(f.base)}</td><td class="${oc ? 'chg' : ''}">${v3(f.ours)}</td><td class="${tc ? 'chg' : ''}">${v3(f.theirs)}</td>
+                <td>${f.conflict ? '<span class="c">⚠ xung đột</span>' : `<span class="a">tự gộp (${oc && !tc ? 'Ours' : !oc && tc ? 'Theirs' : 'giống nhau'})</span>`}</td></tr>`;
+            }).join('') + '</tbody></table></div>';
+        } else {
+          h += `<div class="two" style="margin-bottom:8px"><div class="card" style="margin:0"><h4>Ours đổi so với base</h4>${jsonChanges(c.ours_json)}</div><div class="card" style="margin:0"><h4>Theirs đổi so với base</h4>${jsonChanges(c.theirs_json)}</div></div>`;
+        }
         if (c.previews) {
           h += `<div class="mu" style="margin-bottom:6px">Ô JSON: hai bên sửa nhiều key; chỉ xung đột thật tại ${paths}. Khuyên dùng <b>Gộp JSON</b> để giữ mọi thay đổi khác của cả hai bên:</div>`;
-          h += ['json_ours', 'json_theirs'].map((ch) => choiceBox(c, ch, `<span class="mu">tại ${paths} lấy giá trị của ${ch === 'json_ours' ? 'Ours' : 'Theirs'}, các key khác gộp cả hai</span><pre class="json" style="max-height:120px">${esc(prettyJSON(c.previews[ch].v))}</pre>`)).join('');
+          // Kết quả gộp: liệt kê giá trị cuối cùng của các trường có thay đổi.
+          const result = (preferOurs) => (c.json_fields || []).map((f) => {
+            const oc = f.ours !== f.base, tc = f.theirs !== f.base;
+            const v = f.conflict ? (preferOurs ? f.ours : f.theirs) : (oc ? f.ours : tc ? f.theirs : f.base);
+            return `<span class="jchg"><span class="jpath">${esc(f.path)}</span> = ${v === null || v === undefined ? '<span class="d">(bỏ)</span>' : `<span class="new">${fmtLit(v, 40)}</span>`}${f.conflict ? ' <span class="c">⚠</span>' : ''}</span>`;
+          }).join('');
+          h += ['json_ours', 'json_theirs'].map((ch) => choiceBox(c, ch, `<span class="mu">tại ${paths} lấy giá trị của ${ch === 'json_ours' ? 'Ours' : 'Theirs'}, các trường khác gộp cả hai:</span>${result(ch === 'json_ours')}
+            <details><summary class="mu">JSON kết quả</summary><pre class="json" style="max-height:160px">${esc(prettyJSON(c.previews[ch].v))}</pre></details>`)).join('');
           h += '<div class="mu" style="margin:4px 0 6px">…hoặc lấy nguyên cả ô:</div>';
         }
       }
@@ -796,7 +855,7 @@ routes.browse = async (params) => {
     const g = $('#br-grid'); g.innerHTML = '<div class="loading"><span class="spin"></span></div>';
     const page = await api.get('/api/browse', { rev, table: sel, offset: st.offset, limit: 100, filter: st.filter, blame: $('#br-blame').checked ? 1 : '' });
     g.innerHTML = gridHTML(page, { mode: 'data' }) + pagerHTML(page);
-    bindGrid(g, page, (off) => { st.offset = off; load(); });
+    bindGrid(g, page, (off) => { st.offset = off; load(); }, (id) => api.get('/api/browse', { rev, table: sel, key: id, fields: 1 }));
   };
   let tm; $('#br-flt').oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { st.filter = e.target.value.trim(); st.offset = 0; load(); }, 300); };
   $('#br-blame').onchange = load;

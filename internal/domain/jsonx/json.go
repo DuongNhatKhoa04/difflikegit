@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -251,148 +250,6 @@ func IsJSON(s string) bool {
 	return err == nil
 }
 
-// ---------- diff ----------
-
-// Change là một thay đổi tại một đường dẫn JSON.
-type Change struct {
-	Path string `json:"path"`
-	Op   string `json:"op"` // add | del | mod
-	Old  string `json:"old,omitempty"`
-	New  string `json:"new,omitempty"`
-}
-
-var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-func joinKey(path, k string) string {
-	if identRe.MatchString(k) {
-		if path == "" {
-			return k
-		}
-		return path + "." + k
-	}
-	return path + "[" + strconv.Quote(k) + "]"
-}
-
-func joinIdx(path string, i int) string { return path + "[" + strconv.Itoa(i) + "]" }
-
-// Diff so sánh 2 chuỗi JSON; ok=false nếu một trong hai không phải JSON.
-func Diff(a, b string) ([]Change, bool) {
-	na, err1 := Parse(a)
-	nb, err2 := Parse(b)
-	if err1 != nil || err2 != nil {
-		return nil, false
-	}
-	var out []Change
-	diffNode(na, nb, "", &out)
-	return out, true
-}
-
-func diffNode(a, b *JNode, path string, out *[]Change) {
-	if jEqual(a, b) {
-		return
-	}
-	if a.T == 'o' && b.T == 'o' {
-		for i, k := range a.Keys {
-			bv := b.get(k)
-			if bv == nil {
-				*out = append(*out, Change{Path: joinKey(path, k), Op: "del", Old: a.Vals[i].String()})
-			} else {
-				diffNode(a.Vals[i], bv, joinKey(path, k), out)
-			}
-		}
-		for i, k := range b.Keys {
-			if a.get(k) == nil {
-				*out = append(*out, Change{Path: joinKey(path, k), Op: "add", New: b.Vals[i].String()})
-			}
-		}
-		return
-	}
-	if a.T == 'a' && b.T == 'a' {
-		diffArray(a.Arr, b.Arr, path, out)
-		return
-	}
-	*out = append(*out, Change{Path: pathOrRoot(path), Op: "mod", Old: a.String(), New: b.String()})
-}
-
-func pathOrRoot(p string) string {
-	if p == "" {
-		return "$"
-	}
-	return p
-}
-
-func diffArray(a, b []*JNode, path string, out *[]Change) {
-	n, m := len(a), len(b)
-	if n*m > 250000 {
-		// mảng quá lớn: so theo vị trí
-		for i := 0; i < n || i < m; i++ {
-			switch {
-			case i >= n:
-				*out = append(*out, Change{Path: joinIdx(path, i), Op: "add", New: b[i].String()})
-			case i >= m:
-				*out = append(*out, Change{Path: joinIdx(path, i), Op: "del", Old: a[i].String()})
-			default:
-				diffNode(a[i], b[i], joinIdx(path, i), out)
-			}
-		}
-		return
-	}
-	// LCS
-	dp := make([][]int, n+1)
-	for i := range dp {
-		dp[i] = make([]int, m+1)
-	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if jEqual(a[i], b[j]) {
-				dp[i][j] = dp[i+1][j+1] + 1
-			} else if dp[i+1][j] >= dp[i][j+1] {
-				dp[i][j] = dp[i+1][j]
-			} else {
-				dp[i][j] = dp[i][j+1]
-			}
-		}
-	}
-	var dels, ins []int
-	flush := func() {
-		k := len(dels)
-		if len(ins) < k {
-			k = len(ins)
-		}
-		for x := 0; x < k; x++ {
-			diffNode(a[dels[x]], b[ins[x]], joinIdx(path, ins[x]), out)
-		}
-		for _, i := range dels[k:] {
-			*out = append(*out, Change{Path: joinIdx(path, i), Op: "del", Old: a[i].String()})
-		}
-		for _, j := range ins[k:] {
-			*out = append(*out, Change{Path: joinIdx(path, j), Op: "add", New: b[j].String()})
-		}
-		dels, ins = dels[:0], ins[:0]
-	}
-	i, j := 0, 0
-	for i < n && j < m {
-		if jEqual(a[i], b[j]) {
-			flush()
-			i++
-			j++
-		} else if dp[i+1][j] >= dp[i][j+1] {
-			dels = append(dels, i)
-			i++
-		} else {
-			ins = append(ins, j)
-			j++
-		}
-	}
-	for ; i < n; i++ {
-		dels = append(dels, i)
-	}
-	for ; j < m; j++ {
-		ins = append(ins, j)
-	}
-	flush()
-}
-
 // ---------- JSON merge 3 chiều ----------
 
 // Merge3 gộp 3 chiều. Trả về chuỗi kết quả (giữ kiểu dáng của ours),
@@ -460,6 +317,12 @@ func mergeNodePrefer(b, o, t *JNode, path string, conf *[]string, preferTheirs b
 		}
 		return res
 	}
+	// Mảng object có trường định danh: gộp theo từng phần tử (vd. danh sách dịch vụ).
+	if b != nil && o != nil && t != nil && b.T == 'a' && o.T == 'a' && t.T == 'a' {
+		if key := identityKey(b.Arr, o.Arr, t.Arr); key != "" {
+			return mergeArrayByKey(b, o, t, key, path, conf, preferTheirs)
+		}
+	}
 	*conf = append(*conf, pathOrRoot(path))
 	if preferTheirs {
 		return t
@@ -518,4 +381,39 @@ func prettyNode(sb *strings.Builder, n *JNode, ind int) {
 	default:
 		n.write(sb, jsonStyle{})
 	}
+}
+
+// mergeArrayByKey gộp 3 chiều mảng object theo trường định danh: giữ thứ tự của ours,
+// phần tử mới của theirs nối vào cuối.
+func mergeArrayByKey(b, o, t *JNode, key, path string, conf *[]string, preferTheirs bool) *JNode {
+	index := func(n *JNode) map[string]*JNode {
+		m := map[string]*JNode{}
+		for _, e := range n.Arr {
+			m[e.get(key).S] = e
+		}
+		return m
+	}
+	bm, om, tm := index(b), index(o), index(t)
+	res := &JNode{T: 'a'}
+	seen := map[string]bool{}
+	add := func(e *JNode) {
+		id := e.get(key).S
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		if v := mergeNodePrefer(bm[id], om[id], tm[id], path+elemLabel(e, key, 0), conf, preferTheirs); v != nil {
+			res.Arr = append(res.Arr, v)
+		}
+	}
+	for _, e := range o.Arr {
+		add(e)
+	}
+	for _, e := range t.Arr {
+		add(e)
+	}
+	for _, e := range b.Arr { // bị xoá ở ours nhưng theirs sửa → để mergeNode quyết định
+		add(e)
+	}
+	return res
 }

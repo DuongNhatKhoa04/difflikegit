@@ -51,6 +51,28 @@ type CellView struct {
 	Changed bool           `json:"changed,omitempty"`
 	IsJSON  bool           `json:"is_json,omitempty"`
 	JSON    []jsonx.Change `json:"json,omitempty"`
+	// Fields: ô JSON trải phẳng thành từng trường (op same/mod/add/del) để so như các cột.
+	Fields []jsonx.Change `json:"fields,omitempty"`
+}
+
+// jsonFields trải phẳng ô JSON (một trong hai phía có thể không có).
+func jsonFields(old, new *domain.Value) []jsonx.Change {
+	text := func(v *domain.Value) (string, bool) {
+		if v == nil || v.K == domain.Null {
+			return "", true
+		}
+		if v.K != domain.Text || !jsonx.IsJSON(v.S) {
+			return "", false
+		}
+		return v.S, true
+	}
+	a, okA := text(old)
+	b, okB := text(new)
+	if !okA || !okB || (a == "" && b == "") {
+		return nil
+	}
+	f, _ := jsonx.Fields(a, b)
+	return f
 }
 
 // RowView là một dòng trong lưới diff.
@@ -83,6 +105,8 @@ type RowQuery struct {
 	Limit  int
 	Filter string // lọc theo chuỗi con
 	Impact bool
+	Key    string // chỉ lấy một dòng (id từ EncodeRowID)
+	Fields bool   // trải phẳng các ô JSON thành danh sách trường
 }
 
 func (q *RowQuery) normalize() {
@@ -113,6 +137,13 @@ func valPtr(v domain.Value) *domain.Value { return &v }
 // buildRowPage dựng trang dòng thay đổi của một bảng (Presenter dùng chung).
 func buildRowPage(d *diff.Result, q RowQuery, an *relation.Analyzer) (*RowPage, error) {
 	q.normalize()
+	if q.Key != "" {
+		k, err := DecodeRowID(q.Key)
+		if err != nil {
+			return nil, err
+		}
+		q.Key = k
+	}
 	td := d.Table(q.Table)
 	if td == nil {
 		return &RowPage{Table: q.Table, Rows: []RowView{}}, nil
@@ -134,7 +165,9 @@ func buildRowPage(d *diff.Result, q RowQuery, an *relation.Analyzer) (*RowPage, 
 			return
 		}
 		for _, k := range keys {
-			items = append(items, item{kind, k})
+			if q.Key == "" || k == q.Key {
+				items = append(items, item{kind, k})
+			}
 		}
 	}
 	add("mod", td.ModKeys)
@@ -168,6 +201,9 @@ func buildRowPage(d *diff.Result, q RowQuery, an *relation.Analyzer) (*RowPage, 
 			}
 			if c, ok := cellByCol[col]; ok {
 				cv.Changed, cv.IsJSON, cv.JSON = true, c.IsJSON, c.JSON
+			}
+			if q.Fields {
+				cv.Fields = jsonFields(cv.Old, cv.New)
 			}
 			rv.Cells = append(rv.Cells, cv)
 		}
@@ -235,6 +271,13 @@ func rowMatches(rv RowView, f string) bool {
 // buildDataPage dựng trang dữ liệu (không diff) của một bảng trong snapshot.
 func buildDataPage(s *domain.Snapshot, q RowQuery) (*RowPage, error) {
 	q.normalize()
+	if q.Key != "" {
+		k, err := DecodeRowID(q.Key)
+		if err != nil {
+			return nil, err
+		}
+		q.Key = k
+	}
 	t := s.Table(q.Table)
 	if t == nil {
 		return nil, fmt.Errorf("bảng %q: %w", q.Table, domain.ErrNotFound)
@@ -245,6 +288,9 @@ func buildDataPage(s *domain.Snapshot, q RowQuery) (*RowPage, error) {
 	var matched []string
 	var rowsCache = map[string]domain.Row{}
 	for _, k := range keys {
+		if q.Key != "" && k != q.Key {
+			continue
+		}
 		if f == "" {
 			matched = append(matched, k)
 			continue
@@ -274,7 +320,11 @@ func buildDataPage(s *domain.Snapshot, q RowQuery) (*RowPage, error) {
 		}
 		rv := RowView{ID: EncodeRowID(k), Key: domain.KeyLabel(k, t.Meta.ContentKeyed()), Kind: "same"}
 		for j, c := range t.Meta.Columns {
-			rv.Cells = append(rv.Cells, CellView{Col: c.Name, New: valPtr(r[j])})
+			cv := CellView{Col: c.Name, New: valPtr(r[j])}
+			if q.Fields {
+				cv.Fields = jsonFields(nil, cv.New)
+			}
+			rv.Cells = append(rv.Cells, cv)
 		}
 		page.Rows = append(page.Rows, rv)
 	}

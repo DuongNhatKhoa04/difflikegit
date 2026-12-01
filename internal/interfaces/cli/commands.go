@@ -176,14 +176,14 @@ func printRows(w io.Writer, p *usecase.RowPage) {
 			case r.Kind == "mod" && c.Changed && c.IsJSON:
 				fmt.Fprintf(w, "    %s (JSON):\n", c.Col)
 				for _, j := range c.JSON {
-					switch j.Op {
-					case "add":
-						fmt.Fprintf(w, "      + %s = %s\n", j.Path, j.New)
-					case "del":
-						fmt.Fprintf(w, "      - %s = %s\n", j.Path, j.Old)
-					default:
-						fmt.Fprintf(w, "      ~ %s: %s → %s\n", j.Path, j.Old, j.New)
+					old, nw := j.Old, j.New
+					if j.Op == "add" {
+						old = "(không có)"
 					}
+					if j.Op == "del" {
+						nw = "(không có)"
+					}
+					fmt.Fprintf(w, "      %s: %s → %s\n", j.Path, short(old), short(nw))
 				}
 			case r.Kind == "mod" && c.Changed:
 				fmt.Fprintf(w, "    %s: %s → %s\n", c.Col, disp(c.Old), disp(c.New))

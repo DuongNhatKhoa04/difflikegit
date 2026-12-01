@@ -270,6 +270,83 @@ type ConflictView struct {
 	NewKey     int64                        `json:"new_key,omitempty"`
 	Impact     map[string][]relation.Effect `json:"impact,omitempty"`   // theo lựa chọn
 	Previews   map[string]domain.Value      `json:"previews,omitempty"` // giá trị gộp JSON xem trước
+	JSONFields []JSONField3                 `json:"json_fields,omitempty"`
+}
+
+// JSONField3 là một trường trong ô JSON bị conflict: giá trị ở Base / Ours / Theirs.
+type JSONField3 struct {
+	Path     string  `json:"path"`
+	Base     *string `json:"base"` // nil = không có trường này
+	Ours     *string `json:"ours"`
+	Theirs   *string `json:"theirs"`
+	Conflict bool    `json:"conflict"`
+}
+
+// jsonFields3 liệt kê các trường bị ít nhất một bên đổi so với base.
+func jsonFields3(base, ours, theirs string, conflictPaths []string) []JSONField3 {
+	fo, ok1 := jsonx.Fields(base, ours)
+	ft, ok2 := jsonx.Fields(base, theirs)
+	if !ok1 || !ok2 {
+		return nil
+	}
+	type side struct{ base, val *string }
+	conv := func(c jsonx.Change) side {
+		var s side
+		if c.Op != "add" {
+			v := c.Old
+			s.base = &v
+		}
+		if c.Op != "del" {
+			v := c.New
+			s.val = &v
+		}
+		return s
+	}
+	om, tm := map[string]jsonx.Change{}, map[string]jsonx.Change{}
+	var order []string
+	for _, c := range fo {
+		om[c.Path] = c
+		order = append(order, c.Path)
+	}
+	for _, c := range ft {
+		if _, ok := om[c.Path]; !ok {
+			order = append(order, c.Path)
+		}
+		tm[c.Path] = c
+	}
+	var out []JSONField3
+	for _, p := range order {
+		co, inO := om[p]
+		ct, inT := tm[p]
+		if (!inO || co.Op == "same") && (!inT || ct.Op == "same") {
+			continue
+		}
+		f := JSONField3{Path: p}
+		if inO {
+			s := conv(co)
+			f.Base, f.Ours = s.base, s.val
+		}
+		if inT {
+			s := conv(ct)
+			if f.Base == nil {
+				f.Base = s.base
+			}
+			f.Theirs = s.val
+		}
+		if !inO { // ours không có trường này nhưng base có → ours đã xoá cả nhánh cha
+			f.Ours = nil
+		}
+		if !inT {
+			f.Theirs = nil
+		}
+		for _, cp := range conflictPaths {
+			if cp == "$" || p == cp || strings.HasPrefix(p, cp+".") || strings.HasPrefix(p, cp+"[") {
+				f.Conflict = true
+			}
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // View trả về trạng thái merge hiện tại.
@@ -316,6 +393,7 @@ func (m *MergeService) View(withImpact bool) (*MergeView, error) {
 				cv.TheirsJSON, _ = jsonx.Diff(c.Base.S, c.Theirs.S)
 			}
 			if len(c.JSONPaths) > 0 {
+				cv.JSONFields = jsonFields3(c.Base.S, c.Ours.S, c.Theirs.S, c.JSONPaths)
 				cv.Previews = map[string]domain.Value{}
 				for _, ch := range []merge.Choice{merge.JSONOurs, merge.JSONTheirs} {
 					if v, ok := c.Preview(ch); ok {

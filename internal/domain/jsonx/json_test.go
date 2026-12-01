@@ -85,3 +85,54 @@ func TestIsJSON(t *testing.T) {
 		}
 	}
 }
+
+// Mảng object có trường định danh: đổi thứ tự + sửa field phải hiện là "sửa", không phải xoá rồi thêm.
+func TestDiffArrayByIdentity(t *testing.T) {
+	a := `[{"name":"Pedicure","price":30.0,"children":[{"name":"Gel","price":10.0}]},{"name":"Wax","price":15.0}]`
+	b := `[{"name":"Wax","price":15.0},{"name":"Pedicure","price":35.0,"children":[{"name":"Gel","price":12.0}]}]`
+	got, _ := Diff(a, b)
+	want := []Change{
+		{Path: "[name=Pedicure].price", Op: "mod", Old: "30.0", New: "35.0"},
+		{Path: "[name=Pedicure].children[name=Gel].price", Op: "mod", Old: "10.0", New: "12.0"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestFieldsFlatten(t *testing.T) {
+	got, ok := Fields(`{"a":1,"b":{"c":"x"},"d":[]}`, `{"a":1,"b":{"c":"y"},"e":true}`)
+	if !ok {
+		t.Fatal("ok=false")
+	}
+	want := []Change{
+		{Path: "a", Op: "same", Old: "1", New: "1"},
+		{Path: "b.c", Op: "mod", Old: `"x"`, New: `"y"`},
+		{Path: "d", Op: "del", Old: "[]"},
+		{Path: "e", Op: "add", New: "true"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	// dòng mới: chỉ có phía sau
+	if f, _ := Fields("", `{"x":{"y":2}}`); len(f) != 1 || f[0].Path != "x.y" || f[0].Op != "add" {
+		t.Fatalf("one-sided: %+v", f)
+	}
+}
+
+func TestMergeArrayByIdentity(t *testing.T) {
+	base := `[{"name":"A","price":1},{"name":"B","price":2}]`
+	ours := `[{"name":"A","price":5},{"name":"B","price":2}]`
+	theirs := `[{"name":"A","price":1},{"name":"B","price":9},{"name":"C","price":3}]`
+	got, conf, ok := Merge3(base, ours, theirs)
+	if !ok || len(conf) != 0 {
+		t.Fatalf("conf=%v", conf)
+	}
+	if want := `[{"name":"A","price":5},{"name":"B","price":9},{"name":"C","price":3}]`; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	_, conf, _ = Merge3(base, `[{"name":"A","price":5},{"name":"B","price":2}]`, `[{"name":"A","price":7},{"name":"B","price":2}]`)
+	if !reflect.DeepEqual(conf, []string{"[name=A].price"}) {
+		t.Fatalf("conflict path: %v", conf)
+	}
+}

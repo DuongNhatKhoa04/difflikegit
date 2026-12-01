@@ -46,7 +46,7 @@ Revision: `WORKING` (file hiện tại), `HEAD`, `HEAD~n`, tên branch, tag, mã
 | | |
 |---|---|
 | **Diff** | Theo khoá của từng bảng (PRIMARY KEY → UNIQUE NOT NULL → theo nội dung cho bảng không khoá). Phân biệt INTEGER/REAL/TEXT/BLOB. Thay đổi cấu trúc bảng, index, trigger. |
-| **JSON** | Ô chứa JSON được so theo đường dẫn: `card["2"]: + "9.99"`, `discount.reason`, `[3].price`… Mảng so bằng LCS. |
+| **JSON** | Ô JSON được trải phẳng thành từng trường và so như các cột: `tip: "1200" → "1500"`, `card["2"]: (không có) → "9.99"`. Phần tử mảng được ghép theo định danh (`id`, `name`, `num`…) nên đổi thứ tự hay sửa một phần tử hiện là **sửa trường** (`[name=Pedicure].price: 30 → 35`), không phải xoá rồi thêm. |
 | **Merge 3 chiều** | Tìm tổ tiên chung → gộp tự động ở mức dòng, ô và **key JSON** (hai máy sửa 2 key khác nhau trong `Bill.Note` không bị conflict). Conflict: ô / xoá-vs-sửa / trùng khoá (2 máy cùng sinh id) / cấu trúc. Lựa chọn: Ours, Theirs, Base, giá trị tự nhập, “Gộp JSON ưu tiên Ours/Theirs”, “Giữ cả hai” (đánh lại id). |
 | **Merge file .db** | Nhập file phiên bản khác thành branch `import/…`, tự đoán commit gốc chung bằng cách chấm điểm độ giống. |
 | **Phân tích ảnh hưởng** | DB không khai báo FOREIGN KEY nên dbgit tự dò quan hệ: tên cột (`bill_id` → `Bill`) + đối chiếu dữ liệu thật, kể cả **khoá ghép với cột ngày** (`Turn(Bill_Id, WorkingDay) → Bill(Id, realday)` vì số bill đánh lại mỗi ngày) + đọc **trigger** (`delete_turn` xoá dây chuyền `Turn`). Mỗi thay đổi cho biết dòng nào ở bảng nào liên quan / mồ côi / bị xoá kèm. |
