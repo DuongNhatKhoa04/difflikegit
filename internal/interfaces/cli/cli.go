@@ -44,7 +44,7 @@ func NewRegistry() *Registry {
 	for _, c := range []Command{
 		initCmd{}, statusCmd{}, diffCmd{}, commitCmd{}, logCmd{}, showCmd{},
 		branchCmd{}, checkoutCmd{}, tagCmd{}, mergeCmd{}, restoreCmd{}, discardCmd{},
-		exportCmd{}, compareCmd{}, relationsCmd{}, uiCmd{},
+		exportCmd{}, compareCmd{}, jsonCmd{}, relationsCmd{}, uiCmd{},
 	} {
 		r.Register(c)
 	}
@@ -79,7 +79,7 @@ func (r *Registry) Run(ctx *Context, args []string) error {
 		r.usage(ctx.Err)
 		return fmt.Errorf("lệnh không tồn tại: %s", name)
 	}
-	if name != "init" && name != "compare" && name != "ui" {
+	if name != "init" && name != "compare" && name != "json" && name != "ui" {
 		if err := ctx.App.Open(ctx.Cwd); err != nil {
 			return err
 		}
