@@ -56,6 +56,7 @@ Dùng `sqlite3` dòng lệnh thì ngược lại: bọc phần sửa dữ liệu
 | 10 | Doanh thu từng thợ theo khoảng ngày, chấm công, quên check-out | đọc |
 | 11 | Lịch hẹn theo ngày / theo khách | đọc |
 | 12 | Liên kết hỏng: Turn không có bill, Turn trỏ tới thợ không còn | đọc |
+| 14 | Khách **có điểm > 0 nhưng số lần đến = 0** (theo check-in và theo số lần cộng điểm) | đọc |
 
 ## Ghi nhớ về dữ liệu của app
 

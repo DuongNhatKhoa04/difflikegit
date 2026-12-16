@@ -433,3 +433,39 @@ DROP INDEX IF EXISTS zz_support_bill_id_day;
 --    KHÔNG chạy VACUUM: với các bảng không có INTEGER PRIMARY KEY (Service, Info,
 --    Account_Image...) SQLite có thể đánh lại rowid, app có thể đọc sai.
 -- #############################################################################
+
+
+-- #############################################################################
+-- 14. KHÁCH CÓ ĐIỂM > 0 NHƯNG SỐ LẦN ĐẾN = 0 — chỉ đọc
+--     "Lần đến" tính theo 2 nguồn, hiện cả hai:
+--       so_lan_checkin   = số dòng check-in trong Request_Service (theo SĐT)
+--       so_lan_tich_diem = số lần được CỘNG điểm (Promotion_Redeem.type = 0, theo mã)
+--     Mặc định lọc khách = 0 ở CẢ HAI. Muốn lọc theo 1 nguồn thì xoá dòng còn lại
+--     trong phần WHERE cuối câu.
+--     Nguyên nhân thường gặp: điểm được nhập tay / chuyển từ hệ thống cũ, hoặc lịch
+--     sử check-in cũ đã bị app xoá (xem [3.2]).
+-- #############################################################################
+
+-- [14.1] Tạo index
+CREATE INDEX IF NOT EXISTS zz_support_rs_phone ON Request_Service(phone);
+CREATE INDEX IF NOT EXISTS zz_support_pr_code  ON Promotion_Redeem(code);
+
+-- [14.2] Xem
+WITH k AS (
+  SELECT pr.code, pr.phone, pr.point, pr.date AS ngay_tao_ma,
+         (SELECT count(*) FROM Request_Service r  WHERE r.phone = pr.phone)            AS so_lan_checkin,
+         (SELECT count(*) FROM Promotion_Redeem h WHERE h.code = pr.code AND h.type = 0) AS so_lan_tich_diem,
+         (SELECT count(*) FROM Promotion_Redeem h WHERE h.code = pr.code AND h.type = 1) AS so_lan_dung_diem
+  FROM Promotion pr
+  WHERE pr.point > 0
+)
+SELECT c.id, c.name, k.phone, k.code AS ma_tich_diem, k.point AS diem, k.ngay_tao_ma,
+       k.so_lan_checkin, k.so_lan_tich_diem, k.so_lan_dung_diem
+FROM k LEFT JOIN Customer c ON c.phone = k.phone
+WHERE k.so_lan_checkin = 0
+  AND k.so_lan_tich_diem = 0
+ORDER BY k.point DESC;
+
+-- [14.3] Dọn index
+DROP INDEX IF EXISTS zz_support_rs_phone;
+DROP INDEX IF EXISTS zz_support_pr_code;
