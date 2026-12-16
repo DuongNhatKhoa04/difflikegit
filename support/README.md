@@ -57,6 +57,7 @@ Dùng `sqlite3` dòng lệnh thì ngược lại: bọc phần sửa dữ liệu
 | 11 | Lịch hẹn theo ngày / theo khách | đọc |
 | 12 | Liên kết hỏng: Turn không có bill, Turn trỏ tới thợ không còn | đọc |
 | 14 | Khách **có điểm > 0 nhưng số lần đến = 0** (theo check-in và theo số lần cộng điểm) | đọc |
+| 15 | **Khớp màn hình Khách hàng của POS** (Visits = lịch sử điểm theo mã) + phân loại giữ/xoá | đọc |
 
 ## Ghi nhớ về dữ liệu của app
 
@@ -70,6 +71,7 @@ Dùng `sqlite3` dòng lệnh thì ngược lại: bọc phần sửa dữ liệu
 | Khách | Nối với lượt đến / lịch hẹn / điểm qua **số điện thoại** (`Request_Service.phone`, `Appointment.Phone`, `Promotion.phone`) |
 | Trigger | Xoá `Employee_Total` → app tự xoá `Turn` theo `Total_Id`; xoá `Promotion_Redeem` → xoá `Feedback` |
 | Lịch sử check-in | `Request_Service` có thể đã bị app xoá bớt dữ liệu cũ — xem `[3.2]` trước khi kết luận “khách 0 lần” |
+| “Visits” trên POS | = số dòng `Promotion_Redeem` của **mã tích điểm hiện tại**, không phải số check-in. Tiệm từng nhập/đổi mã hàng loạt (xem `[15.2]`) thì lịch sử cũ nằm ở mã cũ → khách cũ hiện “0 visit” |
 
 Sau mỗi lần sửa dữ liệu, nên dùng **dbgit** so sánh bản sao lưu (A) với DB vừa sửa (B) để
 chắc chắn chỉ đúng bảng/dòng mong muốn bị thay đổi.

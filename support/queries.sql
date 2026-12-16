@@ -469,3 +469,45 @@ ORDER BY k.point DESC;
 -- [14.3] Dọn index
 DROP INDEX IF EXISTS zz_support_rs_phone;
 DROP INDEX IF EXISTS zz_support_pr_code;
+
+
+-- #############################################################################
+-- 15. KHỚP MÀN HÌNH KHÁCH HÀNG CỦA POS (cột Points / Visits / Last Visit) — chỉ đọc
+--     POS tính "Visits" = số dòng lịch sử điểm (Promotion_Redeem) của MÃ tích điểm hiện tại,
+--     KHÔNG phải số lần check-in. Nếu tiệm từng nhập/đổi mã hàng loạt (vd. chuyển hệ thống),
+--     lịch sử trước đó nằm ở mã cũ → khách đã đến nhiều lần vẫn hiện "0 visit".
+--     Cột phan_loai giúp quyết định: CHỈ khách "không có dấu vết" mới nên cân nhắc xoá.
+-- #############################################################################
+
+-- [15.1] Tạo index
+CREATE INDEX IF NOT EXISTS zz_support_pr_code    ON Promotion_Redeem(code);
+CREATE INDEX IF NOT EXISTS zz_support_rs_phone   ON Request_Service(phone);
+CREATE INDEX IF NOT EXISTS zz_support_appt_phone ON Appointment(Phone);
+
+-- [15.2] Ngày tạo mã tích điểm: nếu một ngày có hàng nghìn mã → đã nhập/đổi mã hàng loạt
+SELECT date AS ngay_tao_ma, count(*) AS so_ma FROM Promotion GROUP BY date ORDER BY so_ma DESC LIMIT 5;
+
+-- [15.3] Danh sách giống POS (Visit 0 - 0, Min Point 0) + phân loại
+WITH p AS (SELECT 0 AS min_point),
+k AS (
+  SELECT c.id, c.name, c.phone, pr.point, pr.date AS ngay_tao_ma,
+         (SELECT count(*) FROM Request_Service r WHERE r.phone = c.phone) AS so_lan_checkin,
+         (SELECT max(substr(ddate,7,4)||'-'||substr(ddate,1,2)||'-'||substr(ddate,4,2))
+            FROM Request_Service r WHERE r.phone = c.phone)              AS checkin_cuoi,
+         (SELECT count(*) FROM Appointment a WHERE a.Phone = c.phone)     AS so_lich_hen
+  FROM Customer c
+  JOIN Promotion pr ON pr.phone = c.phone, p
+  WHERE pr.point >= p.min_point
+    AND NOT EXISTS (SELECT 1 FROM Promotion_Redeem h WHERE h.code = pr.code)
+)
+SELECT *, CASE
+    WHEN so_lan_checkin > 0 THEN 'Đã đến (có check-in) — GIỮ'
+    WHEN so_lich_hen    > 0 THEN 'Có lịch hẹn — GIỮ'
+    WHEN point          > 0 THEN 'Chỉ có điểm (nhập từ hệ thống cũ?) — hỏi tiệm'
+    ELSE 'Không có dấu vết — có thể xoá' END AS phan_loai
+FROM k ORDER BY name;
+
+-- [15.4] Dọn index
+DROP INDEX IF EXISTS zz_support_pr_code;
+DROP INDEX IF EXISTS zz_support_rs_phone;
+DROP INDEX IF EXISTS zz_support_appt_phone;
