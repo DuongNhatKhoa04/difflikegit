@@ -511,3 +511,32 @@ FROM k ORDER BY name;
 DROP INDEX IF EXISTS zz_support_pr_code;
 DROP INDEX IF EXISTS zz_support_rs_phone;
 DROP INDEX IF EXISTS zz_support_appt_phone;
+
+
+-- #############################################################################
+-- 16. KHÁCH KHÔNG ĐẾN TRONG 1 NĂM (không check-in, không lịch hẹn, không còn điểm) — chỉ đọc
+--     Đổi khoảng thời gian ở dòng WITH p: '-1 year', '-6 months', '-2 years'...
+--     Muốn tính cả khách còn điểm: xoá dòng điều kiện Promotion.
+-- #############################################################################
+
+-- [16.1] Tạo index (SĐT + ngày → tra cứu trong index, không đọc bảng)
+CREATE INDEX IF NOT EXISTS zz_support_rs_phone_date   ON Request_Service(phone, ddate);
+CREATE INDEX IF NOT EXISTS zz_support_appt_phone_date ON Appointment(Phone, Date);
+
+-- [16.2] Khách KHÔNG check-in và KHÔNG có lịch hẹn trong 1 năm gần nhất (kể cả lịch hẹn tương lai)
+WITH p AS (SELECT date('now', 'localtime', '-1 year') AS tu_ngay)   -- đổi '-1 year' thành '-6 months', '-2 years'...
+SELECT c.id, c.name, c.phone,
+       (SELECT max(substr(r.ddate,7,4)||'-'||substr(r.ddate,1,2)||'-'||substr(r.ddate,4,2))
+          FROM Request_Service r WHERE r.phone = c.phone)                   AS checkin_cuoi,
+       (SELECT point FROM Promotion pr WHERE pr.phone = c.phone)            AS diem
+FROM Customer c, p
+WHERE NOT EXISTS (SELECT 1 FROM Request_Service r WHERE r.phone = c.phone
+                    AND substr(r.ddate,7,4)||'-'||substr(r.ddate,1,2)||'-'||substr(r.ddate,4,2) >= p.tu_ngay)
+  AND NOT EXISTS (SELECT 1 FROM Appointment a WHERE a.Phone = c.phone
+                    AND substr(a.Date,7,4)||'-'||substr(a.Date,1,2)||'-'||substr(a.Date,4,2) >= p.tu_ngay)
+  AND NOT EXISTS (SELECT 1 FROM Promotion pr WHERE pr.phone = c.phone AND pr.point > 0)
+ORDER BY checkin_cuoi;
+
+-- [16.3] Dọn index
+DROP INDEX IF EXISTS zz_support_rs_phone_date;
+DROP INDEX IF EXISTS zz_support_appt_phone_date;
